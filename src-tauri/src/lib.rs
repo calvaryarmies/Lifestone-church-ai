@@ -138,6 +138,11 @@ pub fn run() {
             commands::remote::stop_http,
             commands::remote::get_http_status,
             commands::remote::update_remote_status,
+            commands::sessions::ensure_sessions_dir,
+            commands::sessions::list_sessions,
+            commands::sessions::save_session,
+            commands::sessions::load_session,
+            commands::sessions::delete_session,
             open_external_url,
         ])
         .setup(|app| {

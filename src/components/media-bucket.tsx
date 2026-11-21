@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react"
 import { useBroadcastStore } from "@/stores/broadcast-store"
+import { useSessionStore } from "@/stores/session-store"
 import type { MediaItem } from "@/types/broadcast"
 import { open } from "@tauri-apps/plugin-dialog"
 import { readFile } from "@tauri-apps/plugin-fs"
 import { emit } from "@tauri-apps/api/event"
 import { Button } from "@/components/ui/button"
-import { Plus, Trash2, Play, Pause, Image, Repeat, Volume2, VolumeX } from "lucide-react"
+import { Plus, Trash2, Play, Pause, Image, Repeat, Volume2, VolumeX, Save } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const blobCache = new Map<string, string>()
@@ -194,9 +195,20 @@ export function MediaBucket() {
     <div data-slot="media-bucket" className="flex flex-col h-full bg-card border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between p-3 border-b shrink-0">
         <h3 className="font-semibold text-sm">Media Bucket</h3>
-        <Button size="sm" variant="outline" onClick={handleAdd}>
-          <Plus className="w-4 h-4 mr-1" /> Add
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 px-2 text-xs text-amber-400 hover:text-amber-300"
+            title="Save this session (Media Bucket, Pinned Scriptures & Detections) to Desktop"
+            onClick={() => useSessionStore.getState().openDialog("manage")}
+          >
+            <Save className="w-3.5 h-3.5 mr-1" /> Save
+          </Button>
+          <Button size="sm" variant="outline" onClick={handleAdd}>
+            <Plus className="w-4 h-4 mr-1" /> Add
+          </Button>
+        </div>
       </div>
 
       {/* Media Playback & Audio Controls Bar */}

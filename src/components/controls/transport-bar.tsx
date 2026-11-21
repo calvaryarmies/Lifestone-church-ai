@@ -16,6 +16,7 @@ import {
   MessageSquareHeartIcon,
   ZapIcon,
   CpuIcon,
+  FolderArchiveIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SettingsDialog } from "@/components/settings-dialog"
@@ -32,6 +33,7 @@ import {
   useHymnStore,
   useUpdateStore,
   useFeedbackStore,
+  useSessionStore,
 } from "@/stores"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useTheme } from "@/components/theme-provider"
@@ -50,6 +52,7 @@ export function TransportBar() {
   const unreadFeedbackCount = useFeedbackStore((s) => s.unreadCount)
   const feedbackProfile = useFeedbackStore((s) => s.profile)
   const setFeedbackDialogOpen = useFeedbackStore((s) => s.setDialogOpen)
+  const activeSession = useSessionStore((s) => s.activeSession)
 
   const [broadcastOpen, setBroadcastOpen] = useState(false)
   const [projectorOpen, setProjectorOpen] = useState(false)
@@ -328,6 +331,24 @@ export function TransportBar() {
             <PaletteIcon className="size-3.5" />
           </Button>
           <ThemeDesigner />
+
+          {/* Service Sessions (Save to Desktop / Resume Dated Folder) */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 px-2.5 text-xs border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+            title={
+              activeSession
+                ? `Active Session: ${activeSession.name} (${activeSession.dateLabel}) — Click to Save or Switch`
+                : "Save or Resume Service Sessions (Desktop/Lifestone Sessions)"
+            }
+            onClick={() => useSessionStore.getState().openDialog("manage")}
+          >
+            <FolderArchiveIcon className="size-3.5" />
+            <span className="hidden xl:inline max-w-[110px] truncate">
+              {activeSession ? activeSession.name : "Sessions"}
+            </span>
+          </Button>
 
           {/* Release Notification Bell with Persistent Notification Badge */}
           <div className="relative flex items-center">
