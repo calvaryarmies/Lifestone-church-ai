@@ -291,13 +291,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         .getState()
         .setDetections(Array.isArray(data.detections) ? data.detections : [])
 
-      if (typeof data.activeTranslationId === "number") {
-        const known = useBibleStore
-          .getState()
-          .translations.some((t) => t.id === data.activeTranslationId)
-        if (known) {
-          useBibleStore.getState().setActiveTranslation(data.activeTranslationId)
-        }
+      const availableTranslations = useBibleStore.getState().translations
+      if (availableTranslations.length > 0) {
+        const requestedId =
+          typeof data.activeTranslationId === "number" ? data.activeTranslationId : null
+        const matched = requestedId !== null && availableTranslations.some((t) => t.id === requestedId)
+        const resolvedId = matched
+          ? requestedId
+          : (availableTranslations.find((t) => t.abbreviation.toUpperCase() === "KJV")?.id ??
+            availableTranslations[0].id)
+        useBibleStore.getState().setActiveTranslation(resolvedId)
+        void invoke("set_active_translation", { translationId: resolvedId }).catch(() => {})
       }
 
       const summary: SessionSummary = {

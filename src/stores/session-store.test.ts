@@ -220,6 +220,42 @@ describe("session-store", () => {
     expect(useSessionStore.getState().isDialogOpen).toBe(false)
   })
 
+  it("falls back gracefully to KJV when resuming a session saved with a removed translation", async () => {
+    const { useBibleStore } = await import("./bible-store")
+    useBibleStore.setState({
+      translations: [
+        { id: 1, abbreviation: "KJV", title: "King James Version", language: "en", license: "Public Domain" },
+        { id: 11, abbreviation: "NTBT", title: "Nueva Traducción BibliaTodo", language: "es", license: "BibliaTodo" },
+      ],
+      activeTranslationId: 11,
+    })
+
+    const loaded: SavedSessionData = {
+      id: "s-old-niv",
+      name: "Old NIV Service",
+      dateLabel: "2026-11-10",
+      folderName: "2026-11-10_09-00_Old-NIV-Service",
+      folderPath: "C:\\Users\\User\\Desktop\\Lifestone Sessions\\2026-11-10_09-00_Old-NIV-Service",
+      createdAt: 1000,
+      updatedAt: 2000,
+      activeTranslationId: 2, // NIV (excluded in public build)
+      mediaItems: [],
+      pinnedScriptures: [],
+      detections: [],
+    }
+
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "load_session") return loaded
+      if (cmd === "set_active_translation") return 1
+      return null
+    })
+
+    await useSessionStore.getState().resumeSession("2026-11-10_09-00_Old-NIV-Service")
+
+    expect(useBibleStore.getState().activeTranslationId).toBe(1)
+    expect(mockedInvoke).toHaveBeenCalledWith("set_active_translation", { translationId: 1 })
+  })
+
   it("startNewSession clears Media Bucket, pinned scriptures, and detections", () => {
     useBroadcastStore.setState({
       mediaLibrary: [
