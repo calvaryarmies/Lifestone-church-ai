@@ -4,6 +4,7 @@ import { useBroadcastStore } from "./broadcast-store"
 import { useQueueStore } from "./queue-store"
 import { useDetectionStore } from "./detection-store"
 import { useBibleStore } from "./bible-store"
+import { useWorldStore } from "./world-store"
 import type { DetectionResult, QueueItem } from "@/types"
 import type { MediaItem } from "@/types/broadcast"
 
@@ -30,6 +31,10 @@ export interface SessionSummary {
   pinnedCount: number
   detectionsCount: number
   activeTranslationId?: number | null
+  worldModeEnabled?: boolean
+  worldPackId?: string | null
+  worldLanguage?: string | null
+  worldCountry?: string | null
 }
 
 export interface SavedSessionData {
@@ -41,6 +46,10 @@ export interface SavedSessionData {
   createdAt: number
   updatedAt: number
   activeTranslationId?: number | null
+  worldModeEnabled?: boolean
+  worldPackId?: string | null
+  worldLanguage?: string | null
+  worldCountry?: string | null
   mediaItems: SessionMediaRecord[]
   pinnedScriptures: QueueItem[]
   detections: DetectionResult[]
@@ -80,6 +89,7 @@ interface SessionState {
   isLoading: boolean
   isSaving: boolean
   lastError: string | null
+  lastNotice: string | null
 
   initOnStartup: () => Promise<void>
   refreshSessions: () => Promise<SessionSummary[]>
@@ -106,6 +116,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   isLoading: false,
   isSaving: false,
   lastError: null,
+  lastNotice: null,
 
   initOnStartup: async () => {
     if (get().hasInitialized) return
@@ -195,6 +206,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const pinnedScriptures = useQueueStore.getState().items
       const detections = useDetectionStore.getState().detections
       const activeTranslationId = useBibleStore.getState().activeTranslationId
+      const worldState = useWorldStore.getState()
 
       const mediaPayload: SessionMediaRecord[] = mediaBucketItems.map((m) => ({
         id: m.id,
@@ -216,6 +228,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           createdAt: saveAsNew ? now : active?.createdAt ?? now,
           updatedAt: now,
           activeTranslationId,
+          worldModeEnabled: worldState.enabled,
+          worldPackId: worldState.enabled ? worldState.activePackId : null,
+          worldLanguage: worldState.enabled ? worldState.language : null,
+          worldCountry: worldState.enabled ? worldState.country : null,
           mediaItems: mediaPayload,
           pinnedScriptures,
           detections,
@@ -291,17 +307,95 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         .getState()
         .setDetections(Array.isArray(data.detections) ? data.detections : [])
 
-      const availableTranslations = useBibleStore.getState().translations
-      if (availableTranslations.length > 0) {
-        const requestedId =
-          typeof data.activeTranslationId === "number" ? data.activeTranslationId : null
-        const matched = requestedId !== null && availableTranslations.some((t) => t.id === requestedId)
-        const resolvedId = matched
-          ? requestedId
-          : (availableTranslations.find((t) => t.abbreviation.toUpperCase() === "KJV")?.id ??
-            availableTranslations[0].id)
-        useBibleStore.getState().setActiveTranslation(resolvedId)
-        void invoke("set_active_translation", { translationId: resolvedId }).catch(() => {})
+      let fallbackNotice: string | null = null
+      const worldStore = useWorldStore.getState()
+      const savedPackId = data.worldPackId ?? null
+
+      if (data.worldModeEnabled && savedPackId) {
+        const hasInstalledPack = worldStore.installedPacks.some((p) => p.id === savedPackId)
+        if (hasInstalledPack) {
+          const dto = await invoke<{
+            enabled: boolean
+            language: string | null
+            country: string | null
+            activePackId: string | null
+            activeSyntheticId: number | null
+            installedPacks: typeof worldStore.installedPacks
+            catalogUrl: string
+            packsDir: string
+          }>("world_set_mode", {
+            enabled: true,
+            language: data.worldLanguage ?? null,
+            country: data.worldCountry ?? null,
+            activePackId: savedPackId,
+          }).catch(() => null)
+          if (dto) {
+            useWorldStore.getState().syncFromDto(dto)
+            await useWorldStore.getState().refreshBibleViewsFromBackend().catch(() => {})
+          }
+        } else {
+          // Saved World Pack is not installed on this device -> fall back cleanly to Default Lifestone
+          const dto = await invoke<{
+            enabled: boolean
+            language: string | null
+            country: string | null
+            activePackId: string | null
+            activeSyntheticId: number | null
+            installedPacks: typeof worldStore.installedPacks
+            catalogUrl: string
+            packsDir: string
+          }>("world_set_mode", {
+            enabled: false,
+            language: worldStore.language,
+            country: worldStore.country,
+            activePackId: worldStore.activePackId,
+          }).catch(() => null)
+          if (dto) {
+            useWorldStore.getState().syncFromDto(dto)
+          } else {
+            useWorldStore.setState({ enabled: false })
+          }
+          await useWorldStore.getState().refreshBibleViewsFromBackend().catch(() => {})
+          fallbackNotice = `Saved World Mode pack "${savedPackId}" is not installed on this device. Resumed in Default Lifestone.`
+        }
+      } else {
+        if (worldStore.enabled) {
+          const dto = await invoke<{
+            enabled: boolean
+            language: string | null
+            country: string | null
+            activePackId: string | null
+            activeSyntheticId: number | null
+            installedPacks: typeof worldStore.installedPacks
+            catalogUrl: string
+            packsDir: string
+          }>("world_set_mode", {
+            enabled: false,
+            language: worldStore.language,
+            country: worldStore.country,
+            activePackId: worldStore.activePackId,
+          }).catch(() => null)
+          if (dto) {
+            useWorldStore.getState().syncFromDto(dto)
+          } else {
+            useWorldStore.setState({ enabled: false })
+          }
+          await useWorldStore.getState().refreshBibleViewsFromBackend().catch(() => {})
+        }
+
+        const availableTranslations = useBibleStore.getState().translations
+        if (availableTranslations.length > 0) {
+          const requestedId =
+            typeof data.activeTranslationId === "number" ? data.activeTranslationId : null
+          const matched =
+            requestedId !== null && availableTranslations.some((t) => t.id === requestedId)
+          const resolvedId = matched
+            ? requestedId
+            : (availableTranslations.find((t) => t.abbreviation.toUpperCase() === "KJV")?.id ??
+              availableTranslations[0].id)
+          useBibleStore.getState().setActiveTranslation(resolvedId)
+          void invoke("set_active_translation", { translationId: resolvedId }).catch(() => {})
+        }
       }
 
       const summary: SessionSummary = {
@@ -316,6 +410,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         pinnedCount: data.pinnedScriptures?.length ?? 0,
         detectionsCount: data.detections?.length ?? 0,
         activeTranslationId: data.activeTranslationId,
+        worldModeEnabled: data.worldModeEnabled,
+        worldPackId: data.worldPackId,
+        worldLanguage: data.worldLanguage,
+        worldCountry: data.worldCountry,
       }
 
       set({
@@ -323,6 +421,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         draftSessionName: data.name,
         isLoading: false,
         isDialogOpen: false,
+        lastNotice: fallbackNotice,
       })
       return data
     } catch (e) {

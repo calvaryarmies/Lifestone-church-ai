@@ -67,6 +67,13 @@ sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-shell = "2"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+futures-util = "0.3"
+sha2 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]
+rusqlite = { version = "0.34", features = ["bundled"] }
 
 [features]
 default = ["whisper", "onnx", "vector-search"]

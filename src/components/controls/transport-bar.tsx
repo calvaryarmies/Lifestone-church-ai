@@ -17,9 +17,11 @@ import {
   ZapIcon,
   CpuIcon,
   FolderArchiveIcon,
+  GlobeIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SettingsDialog } from "@/components/settings-dialog"
+import { WorldModePicker } from "@/components/world-mode-picker"
 import { HymnConsole } from "@/components/hymn-console"
 import { UpdateDialog } from "@/components/update-dialog"
 import { FeedbackDialog } from "@/components/feedback-dialog"
@@ -34,12 +36,65 @@ import {
   useUpdateStore,
   useFeedbackStore,
   useSessionStore,
+  useWorldStore,
 } from "@/stores"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useTheme } from "@/components/theme-provider"
 import { useHdmiMonitor } from "@/hooks/use-hdmi-monitor"
 import { useGpuInfo } from "@/hooks/use-gpu-info"
 import { cn } from "@/lib/utils"
+
+function WorldModeToggleButton() {
+  const enabled = useWorldStore((s) => s.enabled)
+  const language = useWorldStore((s) => s.language)
+  const country = useWorldStore((s) => s.country)
+  const activePackId = useWorldStore((s) => s.activePackId)
+  const installedPacks = useWorldStore((s) => s.installedPacks)
+  const activePack = installedPacks.find((p) => p.id === activePackId) ?? null
+
+  const summaryLabel = activePack
+    ? `${country ? `${country} · ` : ""}${activePack.abbreviation}`
+    : language
+    ? `${country ? `${country} · ` : ""}${language.toUpperCase()}`
+    : "Choose Language"
+
+  return (
+    <div className="flex items-center gap-1">
+      <Button
+        variant={enabled ? "secondary" : "ghost"}
+        size="xs"
+        aria-pressed={enabled}
+        onClick={() => void useWorldStore.getState().toggleWorldMode()}
+        title={
+          enabled
+            ? "World Mode active — click to switch back to Default Lifestone"
+            : "Switch to World Mode (regional languages & offline packs)"
+        }
+        className={cn(
+          "h-6 gap-1 px-2 text-[0.65rem] font-medium transition-colors motion-reduce:transition-none",
+          enabled
+            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+            : "border border-transparent text-muted-foreground hover:border-border/70 hover:text-foreground"
+        )}
+      >
+        <GlobeIcon className="size-3" />
+        <span>World</span>
+      </Button>
+
+      {enabled && (
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={() => useWorldStore.getState().setPickerOpen(true)}
+          title="Select country shortcut, language, download packs, or import offline .sqlite pack"
+          className="h-6 border-emerald-500/30 bg-emerald-500/5 px-1.5 font-mono text-[0.625rem] text-emerald-300 hover:bg-emerald-500/15"
+        >
+          {summaryLabel}
+        </Button>
+      )}
+    </div>
+  )
+}
 
 export function TransportBar() {
   const { theme, setTheme } = useTheme()
@@ -179,7 +234,7 @@ export function TransportBar() {
         data-slot="transport-bar"
         className="flex h-14 items-center justify-between px-3"
       >
-        {/* Left: Logo + Plan Badge + Hardware GPU Indicator */}
+        {/* Left: Logo + Plan Badge + World Mode Toggle + Hardware GPU Indicator */}
         <div className="flex items-center gap-2.5">
           <span className="text-sm font-semibold tracking-tight text-foreground">
             Lifestone
@@ -187,6 +242,9 @@ export function TransportBar() {
           <Badge variant="outline" className="text-[0.5625rem] uppercase">
             Free
           </Badge>
+
+          {/* Optional World Mode toggle (OFF = unchanged default Lifestone) */}
+          <WorldModeToggleButton />
 
           {/* Hardware GPU / CPU Status Badge */}
           <button
@@ -412,6 +470,7 @@ export function TransportBar() {
           <UpdateDialog />
           <FeedbackDialog screenCount={hdmiState.monitors.length || 1} />
           <SettingsDialog />
+          <WorldModePicker />
           <HymnConsole />
         </div>
       </div>

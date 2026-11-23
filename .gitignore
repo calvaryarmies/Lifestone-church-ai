@@ -79,5 +79,6 @@ patch-*.js
 
 # Ignore heavy models and databases
 data/lifestone.db
+world-catalog/packs/*.sqlite
 models/minilm-onnx/onnx/model.onnx
 models/whisper/ggml-nigerian.bin

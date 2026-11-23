@@ -97,9 +97,16 @@ export function SessionDialog() {
   const handleResume = async (folderName: string) => {
     const data = await useSessionStore.getState().resumeSession(folderName)
     if (data) {
-      toast.success(`Resumed "${data.name}"`, {
-        description: `Restored ${data.mediaItems.length} media item(s), ${data.pinnedScriptures.length} pinned scripture(s), and ${data.detections.length} detection(s).`,
-      })
+      const notice = useSessionStore.getState().lastNotice
+      if (notice) {
+        toast.warning("Resumed with Translation Fallback", {
+          description: notice,
+        })
+      } else {
+        toast.success(`Resumed "${data.name}"`, {
+          description: `Restored ${data.mediaItems.length} media item(s), ${data.pinnedScriptures.length} pinned scripture(s), and ${data.detections.length} detection(s).`,
+        })
+      }
     } else {
       toast.error("Could not load session", {
         description: useSessionStore.getState().lastError ?? "Session folder may be missing.",

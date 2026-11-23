@@ -143,6 +143,17 @@ pub fn run() {
             commands::sessions::save_session,
             commands::sessions::load_session,
             commands::sessions::delete_session,
+            commands::world::world_get_state,
+            commands::world::world_set_mode,
+            commands::world::world_fetch_catalog,
+            commands::world::world_get_cached_catalog,
+            commands::world::world_list_installed_packs,
+            commands::world::world_download_pack,
+            commands::world::world_cancel_download,
+            commands::world::world_inspect_import_file,
+            commands::world::world_accept_import_pack,
+            commands::world::world_reject_import_preview,
+            commands::world::world_delete_pack,
             open_external_url,
         ])
         .setup(|app| {
@@ -188,6 +199,17 @@ pub fn run() {
                 }
             } else {
                 log::warn!("Bible database not found in resource dir or fallback paths");
+            }
+
+            if let Ok(app_data) = app.path().app_data_dir() {
+                let world_dir = app_data.join("world_packs");
+                let managed_state = app.state::<Mutex<state::AppState>>();
+                let mut state = managed_state.lock().unwrap();
+                state.set_world_packs_dir(world_dir.clone());
+                match state.load_world_packs_from_dir(&world_dir) {
+                    Ok(count) => log::info!("[WORLD] Loaded {count} installed World Mode pack(s) from {}", world_dir.display()),
+                    Err(e) => log::warn!("[WORLD] Failed scanning World Mode packs: {e}"),
+                }
             }
 
             #[cfg(feature = "onnx")]

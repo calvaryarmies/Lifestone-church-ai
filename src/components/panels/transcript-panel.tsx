@@ -128,7 +128,7 @@ export function TranscriptPanel() {
           id: crypto.randomUUID(),
           verse: {
             id: 0,
-            translation_id: 1,
+            translation_id: useBibleStore.getState().activeTranslationId || 1,
             book_number: d.book_number,
             book_name: d.book_name,
             book_abbreviation: "",

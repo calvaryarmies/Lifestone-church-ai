@@ -40,6 +40,14 @@ pub struct SessionSummary {
     pub pinned_count: usize,
     pub detections_count: usize,
     pub active_translation_id: Option<i64>,
+    #[serde(default)]
+    pub world_mode_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_pack_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_country: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +62,14 @@ pub struct SavedSessionData {
     pub updated_at: u64,
     #[serde(default)]
     pub active_translation_id: Option<i64>,
+    #[serde(default)]
+    pub world_mode_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_pack_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_country: Option<String>,
     #[serde(default)]
     pub media_items: Vec<SessionMediaItem>,
     #[serde(default)]
@@ -73,6 +89,14 @@ pub struct SaveSessionPayload {
     pub created_at: Option<u64>,
     pub updated_at: u64,
     pub active_translation_id: Option<i64>,
+    #[serde(default)]
+    pub world_mode_enabled: bool,
+    #[serde(default)]
+    pub world_pack_id: Option<String>,
+    #[serde(default)]
+    pub world_language: Option<String>,
+    #[serde(default)]
+    pub world_country: Option<String>,
     pub media_items: Vec<SessionMediaItem>,
     pub pinned_scriptures: Vec<serde_json::Value>,
     pub detections: Vec<serde_json::Value>,
@@ -304,6 +328,10 @@ fn save_session_in_root(root: &Path, payload: SaveSessionPayload) -> Result<Sess
         created_at,
         updated_at: payload.updated_at,
         active_translation_id: payload.active_translation_id,
+        world_mode_enabled: payload.world_mode_enabled,
+        world_pack_id: payload.world_pack_id,
+        world_language: payload.world_language,
+        world_country: payload.world_country,
         media_items: persisted_media,
         pinned_scriptures: payload.pinned_scriptures,
         detections: payload.detections,
@@ -330,6 +358,10 @@ fn save_session_in_root(root: &Path, payload: SaveSessionPayload) -> Result<Sess
         pinned_count: data.pinned_scriptures.len(),
         detections_count: data.detections.len(),
         active_translation_id: data.active_translation_id,
+        world_mode_enabled: data.world_mode_enabled,
+        world_pack_id: data.world_pack_id,
+        world_language: data.world_language,
+        world_country: data.world_country,
     })
 }
 
@@ -375,6 +407,10 @@ fn list_sessions_in_root(root: &Path) -> Result<Vec<SessionSummary>, String> {
             pinned_count: data.pinned_scriptures.len(),
             detections_count: data.detections.len(),
             active_translation_id: data.active_translation_id,
+            world_mode_enabled: data.world_mode_enabled,
+            world_pack_id: data.world_pack_id,
+            world_language: data.world_language,
+            world_country: data.world_country,
         });
     }
 
@@ -507,6 +543,10 @@ mod tests {
                 created_at: Some(1_795_240_000_000),
                 updated_at: 1_795_240_000_000,
                 active_translation_id: Some(11),
+                world_mode_enabled: false,
+                world_pack_id: None,
+                world_language: None,
+                world_country: None,
                 media_items: vec![SessionMediaItem {
                     id: "m1".into(),
                     media_type: "image".into(),

@@ -9,15 +9,17 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx"
 import { hydrateSettings } from "@/stores/settings-store"
 import { hydrateBibleStore, initBiblePersistence } from "@/stores/bible-store"
 import { hydrateBroadcastThemes } from "@/stores/broadcast-store"
+import { hydrateWorldStore } from "@/stores/world-store"
 
 // Webview reloads do NOT restart the Rust backend, so any STT pipeline
 // left running from the previous webview session still has
 // `stt_active = true`. That makes the next `start_transcription` call
 // fail silently with "Transcription is already running". Reset the
-// backend to a clean state on boot, then hydrate persisted settings and
-// bible store so the UI reflects the user's choices immediately.
+// backend to a clean state on boot, then hydrate World Mode (if enabled),
+// settings, and bible store so the UI reflects the user's choices immediately.
 invoke("stop_transcription")
   .catch(() => {})
+  .then(() => hydrateWorldStore())
   .then(() => Promise.all([hydrateSettings(), hydrateBibleStore(), hydrateBroadcastThemes()]))
   .then(() => initBiblePersistence())
   .finally(() => {

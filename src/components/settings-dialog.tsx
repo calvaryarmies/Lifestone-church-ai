@@ -42,7 +42,7 @@ import {
   GraduationCapIcon,
   BrainCircuitIcon,
 } from "lucide-react"
-import { useSettingsStore, useBroadcastStore } from "@/stores"
+import { useSettingsStore, useBroadcastStore, useWorldStore } from "@/stores"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useSettingsDialogStore } from "@/lib/settings-dialog"
 import { openExternalUrl } from "@/lib/open-external"
@@ -554,6 +554,13 @@ function BibleSection() {
     }
   }
 
+  const worldEnabled = useWorldStore((s) => s.enabled)
+  const worldPackId = useWorldStore((s) => s.activePackId)
+  const worldPacks = useWorldStore((s) => s.installedPacks)
+  const activeWorldPack = worldEnabled
+    ? worldPacks.find((p) => p.id === worldPackId) ?? null
+    : null
+
   const englishTranslations = translations.filter((t) => t.language === "en")
   const otherTranslations = translations.filter((t) => t.language !== "en")
   const activeTranslation = translations.find((t) => t.id === activeId)
@@ -562,7 +569,7 @@ function BibleSection() {
     TRANSLATION_ATTRIBUTIONS.NTBT
 
   const handleProjectCreditsSlide = (abbreviation: string) => {
-    const slide = toTranslationCreditsSlide(abbreviation)
+    const slide = toTranslationCreditsSlide(abbreviation, activeWorldPack)
     useBroadcastStore.getState().setLive(true)
     useBroadcastStore.getState().setLiveVerse(slide)
   }
@@ -615,59 +622,94 @@ function BibleSection() {
       </div>
 
       {/* Translation Info & Stream Credits Section */}
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-foreground">
-              Translation Info &amp; Stream Credits ({activeAttribution.abbreviation})
-            </span>
-            <Badge variant="outline" className="text-[0.5625rem]">
-              {activeAttribution.releaseId}
-            </Badge>
+      {worldEnabled && activeWorldPack ? (
+        <div className="flex flex-col gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-foreground">
+                World Pack Info &amp; Stream Credits ({activeWorldPack.abbreviation})
+              </span>
+              <Badge variant="outline" className="text-[0.5625rem]">
+                v{activeWorldPack.packVersion} · {activeWorldPack.coverage.toUpperCase()}
+              </Badge>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-[0.6875rem]"
+              onClick={() => handleProjectCreditsSlide(activeWorldPack.abbreviation)}
+            >
+              <TvIcon className="mr-1.5 size-3" />
+              Project Credits Slide
+            </Button>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 text-[0.6875rem]"
-            onClick={() => handleProjectCreditsSlide(activeAttribution.abbreviation)}
-          >
-            <TvIcon className="mr-1.5 size-3" />
-            Project Credits Slide
-          </Button>
+          <p className="text-xs leading-relaxed text-foreground/90">
+            {activeWorldPack.creditText}
+          </p>
+          <p className="text-[0.6875rem] text-muted-foreground">
+            {activeWorldPack.licenseName}: {activeWorldPack.licenseText}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.625rem] text-muted-foreground">
+            <span>Language: {activeWorldPack.languageName}</span>
+            <span>Release: {activeWorldPack.releaseDate}</span>
+            <span>English speech recognition maps spoken references to this pack</span>
+          </div>
         </div>
+      ) : (
+        <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-foreground">
+                Translation Info &amp; Stream Credits ({activeAttribution.abbreviation})
+              </span>
+              <Badge variant="outline" className="text-[0.5625rem]">
+                {activeAttribution.releaseId}
+              </Badge>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-[0.6875rem]"
+              onClick={() => handleProjectCreditsSlide(activeAttribution.abbreviation)}
+            >
+              <TvIcon className="mr-1.5 size-3" />
+              Project Credits Slide
+            </Button>
+          </div>
 
-        <p className="text-xs leading-relaxed text-foreground/90">
-          {activeAttribution.creditPrefix}
-          <a
-            href={activeAttribution.url}
-            onClick={(e) => {
-              e.preventDefault()
-              void openExternalUrl(activeAttribution.url)
-            }}
-            className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
-          >
-            {activeAttribution.publisherLinkText}
-          </a>
-          {activeAttribution.creditSuffix}
-          <a
-            href={activeAttribution.url}
-            onClick={(e) => {
-              e.preventDefault()
-              void openExternalUrl(activeAttribution.url)
-            }}
-            className="text-primary underline underline-offset-2 hover:text-primary/80"
-          >
-            {activeAttribution.url}
-          </a>
-        </p>
+          <p className="text-xs leading-relaxed text-foreground/90">
+            {activeAttribution.creditPrefix}
+            <a
+              href={activeAttribution.url}
+              onClick={(e) => {
+                e.preventDefault()
+                void openExternalUrl(activeAttribution.url)
+              }}
+              className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            >
+              {activeAttribution.publisherLinkText}
+            </a>
+            {activeAttribution.creditSuffix}
+            <a
+              href={activeAttribution.url}
+              onClick={(e) => {
+                e.preventDefault()
+                void openExternalUrl(activeAttribution.url)
+              }}
+              className="text-primary underline underline-offset-2 hover:text-primary/80"
+            >
+              {activeAttribution.url}
+            </a>
+          </p>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.625rem] text-muted-foreground">
-          <span>Release: {activeAttribution.releaseId}</span>
-          <span>Cut-off Date: {activeAttribution.cutoffDate}</span>
-          <span>Edition: {activeAttribution.edition} (Schema {activeAttribution.schemaVersion})</span>
-          <span>License: v{activeAttribution.licenseVersion}</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.625rem] text-muted-foreground">
+            <span>Release: {activeAttribution.releaseId}</span>
+            <span>Cut-off Date: {activeAttribution.cutoffDate}</span>
+            <span>Edition: {activeAttribution.edition} (Schema {activeAttribution.schemaVersion})</span>
+            <span>License: v{activeAttribution.licenseVersion}</span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

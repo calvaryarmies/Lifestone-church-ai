@@ -1,0 +1,22 @@
+{
+  "id": "example-pack-id",
+  "abbreviation": "EXM",
+  "name": "Example Translation Name",
+  "language": "yo",
+  "languageName": "Yorùbá",
+  "countries": ["NG", "BJ"],
+  "coverage": "full",
+  "licenseName": "CC BY-SA 4.0",
+  "licenseText": "Full copyright and license text published by the translation holder.",
+  "creditText": "Short attribution line displayed on Info popup and Credits Slide.",
+  "sourceUrl": "https://open.bible",
+  "releaseDate": "2026-01-01",
+  "packVersion": "1.0.0",
+  "cleared": false,
+  "downloadUrl": "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/world-catalog-v1/example-pack-id.sqlite",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "sizeBytes": 4096,
+  "bookCount": 66,
+  "verseCount": 31102,
+  "contentChecksum": ""
+}

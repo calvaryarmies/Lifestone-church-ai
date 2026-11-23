@@ -1,4 +1,5 @@
 import type { VerseRenderData } from "@/types/broadcast"
+import type { WorldPackManifest } from "@/types/world"
 
 export interface TranslationAttribution {
   abbreviation: string
@@ -67,8 +68,19 @@ export function getTranslationAttribution(
  * Minimal credits slide reusing the existing VerseRenderData / live-output / verse-renderer path.
  */
 export function toTranslationCreditsSlide(
-  abbreviation: string = "NTBT"
+  abbreviation: string = "NTBT",
+  worldPack?: WorldPackManifest | null
 ): VerseRenderData {
+  if (worldPack) {
+    return {
+      reference: `${worldPack.name} (${worldPack.abbreviation}) · v${worldPack.packVersion}`,
+      segments: [
+        {
+          text: `${worldPack.creditText} (${worldPack.licenseName}) — ${worldPack.sourceUrl}`,
+        },
+      ],
+    }
+  }
   const attr = getTranslationAttribution(abbreviation) ?? TRANSLATION_ATTRIBUTIONS.NTBT
   return {
     reference: `${attr.title} (${attr.abbreviation}) · ${attr.releaseId}`,

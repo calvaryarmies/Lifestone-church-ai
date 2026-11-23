@@ -1,6 +1,7 @@
 import { useBroadcastStore } from "@/stores/broadcast-store"
-import type { VerseRenderData } from "@/types"
-import type { Verse } from "@/types"
+import { useBibleStore } from "@/stores/bible-store"
+import { useWorldStore } from "@/stores/world-store"
+import type { VerseRenderData, Verse } from "@/types"
 
 export function toVerseRenderData(verse: Verse, translation: string): VerseRenderData {
   return {
@@ -20,6 +21,22 @@ export function deriveLiveVerse({
 }): VerseRenderData | null {
   if (!isLive) return null
   if (selectedVerse) return toVerseRenderData(selectedVerse, translation)
+
+  const worldState = useWorldStore.getState()
+  if (worldState.enabled) {
+    const firstVerse = useBibleStore.getState().currentChapter[0]
+    if (firstVerse) {
+      return toVerseRenderData(firstVerse, translation)
+    }
+    return {
+      reference: translation,
+      segments: [
+        {
+          text: worldState.getActiveWorldPack()?.creditText ?? translation,
+        },
+      ],
+    }
+  }
 
   // Default uplifting scripture when Go Live is turned on before selecting a specific verse
   return {

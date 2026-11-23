@@ -296,4 +296,104 @@ describe("session-store", () => {
     expect(useSessionStore.getState().activeSession).toBeNull()
     expect(useSessionStore.getState().draftSessionName).toBe("Fresh Service")
   })
+
+  it("saves World Mode session metadata and falls back to Default Lifestone when saved pack is missing", async () => {
+    const { useBibleStore } = await import("./bible-store")
+    const { useWorldStore } = await import("./world-store")
+
+    useWorldStore.setState({
+      enabled: true,
+      language: "yo",
+      country: "NG",
+      activePackId: "yor-open",
+      activeSyntheticId: 1045000,
+      installedPacks: [],
+    })
+    useBibleStore.setState({
+      translations: [
+        { id: 1, abbreviation: "KJV", title: "King James Version", language: "en", license: "Public Domain" },
+      ],
+      activeTranslationId: 1045000,
+    })
+
+    let capturedPayload: Record<string, unknown> | null = null
+    mockedInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === "save_session") {
+        capturedPayload = (args as { payload: Record<string, unknown> }).payload
+        return {
+          id: "w-1",
+          name: "Lagos Sunday Service",
+          dateLabel: "2026-11-23",
+          folderName: "2026-11-23_09-00_Lagos-Sunday-Service",
+          folderPath: "C:\\Sessions\\Lagos",
+          createdAt: 1000,
+          updatedAt: 2000,
+          mediaCount: 0,
+          pinnedCount: 0,
+          detectionsCount: 0,
+          activeTranslationId: 1045000,
+          worldModeEnabled: true,
+          worldPackId: "yor-open",
+          worldLanguage: "yo",
+          worldCountry: "NG",
+        }
+      }
+      if (cmd === "list_sessions") return []
+      return null
+    })
+
+    const saved = await useSessionStore.getState().saveCurrentSession("Lagos Sunday Service")
+    expect(saved?.worldModeEnabled).toBe(true)
+    expect(saved?.worldPackId).toBe("yor-open")
+    expect(capturedPayload?.worldModeEnabled).toBe(true)
+    expect(capturedPayload?.worldPackId).toBe("yor-open")
+
+    // Resume on a device where "yor-open" pack was removed -> graceful fallback to Default Lifestone
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "load_session") {
+        return {
+          id: "w-1",
+          name: "Lagos Sunday Service",
+          dateLabel: "2026-11-23",
+          folderName: "2026-11-23_09-00_Lagos-Sunday-Service",
+          folderPath: "C:\\Sessions\\Lagos",
+          createdAt: 1000,
+          updatedAt: 2000,
+          activeTranslationId: 1045000,
+          worldModeEnabled: true,
+          worldPackId: "yor-open",
+          worldLanguage: "yo",
+          worldCountry: "NG",
+          mediaItems: [],
+          pinnedScriptures: [],
+          detections: [],
+        }
+      }
+      if (cmd === "world_set_mode") {
+        return {
+          enabled: false,
+          language: "yo",
+          country: "NG",
+          activePackId: "yor-open",
+          activeSyntheticId: null,
+          installedPacks: [],
+          catalogUrl: "",
+          packsDir: "",
+        }
+      }
+      if (cmd === "list_translations") {
+        return [
+          { id: 1, abbreviation: "KJV", title: "King James Version", language: "en", license: "Public Domain" },
+        ]
+      }
+      if (cmd === "get_active_translation") return 1
+      return null
+    })
+
+    const resumed = await useSessionStore.getState().resumeSession("2026-11-23_09-00_Lagos-Sunday-Service")
+    expect(resumed).not.toBeNull()
+    expect(useWorldStore.getState().enabled).toBe(false)
+    expect(useBibleStore.getState().activeTranslationId).toBe(1)
+    expect(useSessionStore.getState().lastNotice).toContain("yor-open")
+  })
 })

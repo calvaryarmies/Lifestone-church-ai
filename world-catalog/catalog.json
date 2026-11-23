@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-23",
+  "packs": [
+    {
+      "id": "yor-open",
+      "abbreviation": "YOR",
+      "name": "Biblica® Open Yoruba Contemporary Bible",
+      "language": "yo",
+      "languageName": "Yorùbá",
+      "countries": [
+        "NG",
+        "BJ"
+      ],
+      "coverage": "full",
+      "licenseName": "CC BY-SA 4.0",
+      "licenseText": "This work is made available under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA). The original work by Biblica, Inc. is available for free at www.biblica.com and open.bible.",
+      "creditText": "Biblica® ní oore ọ̀fẹ́ láti lo Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní™ — Copyright © 2009, 2017 Biblica, Inc. (CC BY-SA 4.0)",
+      "sourceUrl": "https://ebible.org/Scriptures/details.php?id=yor",
+      "releaseDate": "2025-06-25",
+      "packVersion": "1.0.0",
+      "cleared": true,
+      "downloadUrl": "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/world-catalog-v1/yor-open.sqlite",
+      "sha256": "de914e9d9c3e7956e6dd317e8042676c40b21754be92b8caaf438b36f85d5497",
+      "sizeBytes": 14106624,
+      "bookCount": 66,
+      "verseCount": 31087,
+      "contentChecksum": "396aae4364b4a41363d39d80fb3ce1fce146a04e50e830bf3cea775d70e6c0c6"
+    },
+    {
+      "id": "por-blt",
+      "abbreviation": "BLT",
+      "name": "Bíblia Livre Para Todos (Novo Testamento)",
+      "language": "pt",
+      "languageName": "Português",
+      "countries": [
+        "BR",
+        "PT",
+        "AO",
+        "MZ"
+      ],
+      "coverage": "nt",
+      "licenseName": "CC BY-SA 4.0",
+      "licenseText": "Creative Commons Attribution Share-Alike 4.0 International License. Translated from Free Bible Version with input from Hebrew and Greek.",
+      "creditText": "Bíblia Livre Para Todos — © 2022 Free Bible Ministry, Inc. (freebibleministry.org) • CC BY-SA 4.0",
+      "sourceUrl": "https://ebible.org/Scriptures/details.php?id=porblt",
+      "releaseDate": "2022-03-08",
+      "packVersion": "1.0.0",
+      "cleared": true,
+      "downloadUrl": "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/world-catalog-v1/por-blt.sqlite",
+      "sha256": "bdfd8c85f6557008b9e5b667f1e278b64e49748258f166d8ff519afde2d5c8d6",
+      "sizeBytes": 3473408,
+      "bookCount": 27,
+      "verseCount": 7942,
+      "contentChecksum": "3cb1d94040e8f8c35ad4a2d2ac724d3d432526ebb0bfac58f985e5f94c366ea2"
+    },
+    {
+      "id": "uncleared-sample",
+      "abbreviation": "UNC",
+      "name": "Pending License Example (Hidden Until Cleared)",
+      "language": "ig",
+      "languageName": "Igbo",
+      "countries": [
+        "NG"
+      ],
+      "coverage": "nt",
+      "licenseName": "Permission Pending",
+      "licenseText": "Not yet cleared for distribution.",
+      "creditText": "Rights clearance pending",
+      "sourceUrl": "https://example.org",
+      "releaseDate": "2026-01-01",
+      "packVersion": "0.1.0",
+      "cleared": false,
+      "downloadUrl": "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/world-catalog-v1/uncleared-sample.sqlite",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sizeBytes": 4096,
+      "bookCount": 27,
+      "verseCount": 7957,
+      "contentChecksum": ""
+    }
+  ]
+}

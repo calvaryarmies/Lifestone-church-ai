@@ -14,7 +14,8 @@ import {
   getTranslationAttribution,
   toTranslationCreditsSlide,
 } from "@/lib/translation-credits"
-import { useBroadcastStore } from "@/stores"
+import { useBroadcastStore, useWorldStore } from "@/stores"
+import { getCoverageBadgeLabel } from "@/data/world-regions"
 import {
   Select,
   SelectContent,
@@ -37,6 +38,8 @@ import {
   RefreshCwIcon,
   InfoIcon,
   TvIcon,
+  GlobeIcon,
+  MicIcon,
 } from "lucide-react"
 import {
   Tooltip,
@@ -83,7 +86,90 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
 }
 
 function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
+  const worldEnabled = useWorldStore((s) => s.enabled)
+  const activeWorldPackId = useWorldStore((s) => s.activePackId)
+  const installedPacks = useWorldStore((s) => s.installedPacks)
+  const activeWorldPack = worldEnabled
+    ? installedPacks.find((p) => p.id === activeWorldPackId) ??
+      installedPacks.find((p) => p.abbreviation === abbreviation) ??
+      null
+    : null
+
   const attr = getTranslationAttribution(abbreviation) ?? TRANSLATION_ATTRIBUTIONS.NTBT
+
+  if (worldEnabled && activeWorldPack) {
+    const cov = getCoverageBadgeLabel(activeWorldPack.coverage)
+    const handleProjectWorldCredits = () => {
+      const slide = toTranslationCreditsSlide(activeWorldPack.abbreviation, activeWorldPack)
+      useBroadcastStore.getState().setLive(true)
+      useBroadcastStore.getState().setLiveVerse(slide)
+    }
+
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+            title="World Pack Info, License & Stream Credits"
+            aria-label="World Pack Info, License & Stream Credits"
+          >
+            <InfoIcon className="size-3.5" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 p-3.5 text-xs space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              {activeWorldPack.name} ({activeWorldPack.abbreviation})
+            </span>
+            <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[0.625rem] text-muted-foreground">
+              {cov.label} · v{activeWorldPack.packVersion}
+            </span>
+          </div>
+
+          <p className="leading-relaxed text-foreground/90">
+            {activeWorldPack.creditText}
+          </p>
+
+          <div className="rounded border border-border/60 bg-muted/20 p-2 space-y-1 text-[0.68rem] text-muted-foreground">
+            <p className="font-medium text-foreground/80">
+              License: {activeWorldPack.licenseName}
+            </p>
+            <p className="leading-relaxed">{activeWorldPack.licenseText}</p>
+            <p>
+              Source:{" "}
+              <a
+                href={activeWorldPack.sourceUrl}
+                onClick={(e) => {
+                  e.preventDefault()
+                  void openExternalUrl(activeWorldPack.sourceUrl)
+                }}
+                className="text-primary underline underline-offset-2 hover:text-primary/80 break-all"
+              >
+                {activeWorldPack.sourceUrl}
+              </a>
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between pt-1 border-t border-border/60">
+            <span className="text-[0.625rem] text-muted-foreground">
+              Release {activeWorldPack.releaseDate} · {activeWorldPack.languageName}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[0.625rem]"
+              onClick={handleProjectWorldCredits}
+            >
+              <TvIcon className="mr-1 size-3" />
+              Credits Slide
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+    )
+  }
 
   const handleProjectCredits = () => {
     const slide = toTranslationCreditsSlide(attr.abbreviation)
@@ -159,6 +245,14 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
 }
 
 export function SearchPanel() {
+  const worldEnabled = useWorldStore((s) => s.enabled)
+  const worldLanguage = useWorldStore((s) => s.language)
+  const worldActivePackId = useWorldStore((s) => s.activePackId)
+  const worldInstalledPacks = useWorldStore((s) => s.installedPacks)
+  const activeWorldPack = worldEnabled
+    ? worldInstalledPacks.find((p) => p.id === worldActivePackId) ?? null
+    : null
+
   const [activeTab, setActiveTab] = useState<SearchTab>("book")
   const [selectedBook, setSelectedBook] = useState<Book | null>(null)
   const [chapter, setChapter] = useState(1)
@@ -230,24 +324,40 @@ export function SearchPanel() {
     void handleInitialize()
   }, [handleInitialize])
 
-  // Reload books whenever activeTranslationId changes so localized book names (e.g. NTBT Spanish) update
+  // Reload books whenever activeTranslationId or World Mode changes so localized book names & partial books update
   useEffect(() => {
-    if (translations.length === 0) return
+    if (translations.length === 0 || activeTranslationId <= 0) {
+      setSelectedBook(null)
+      return
+    }
     bibleActions
       .loadBooks(activeTranslationId)
       .then((loadedBooks) => {
         setSelectedBook((prev) => {
-          if (!prev) return loadedBooks.find((b) => b.book_number === 1) ?? loadedBooks[0] ?? null
+          const fallback = loadedBooks.find((b) => b.book_number === 1) ?? loadedBooks[0] ?? null
+          if (!prev) {
+            if (fallback) {
+              setNavBookInput(fallback.name)
+              setChapter(1)
+              setNavChapterInput("1")
+            }
+            return fallback
+          }
           const updated = loadedBooks.find((b) => b.book_number === prev.book_number)
           if (updated) {
             setNavBookInput(updated.name)
             return updated
           }
-          return prev
+          if (fallback) {
+            setNavBookInput(fallback.name)
+            setChapter(1)
+            setNavChapterInput("1")
+          }
+          return fallback
         })
       })
       .catch(console.error)
-  }, [activeTranslationId, translations.length])
+  }, [activeTranslationId, translations.length, worldEnabled, worldActivePackId])
 
   useEffect(() => {
     if (selectedBookNumber && chapter >= 1) {
@@ -673,7 +783,11 @@ export function SearchPanel() {
                 value={quickInput}
                 onChange={(e) => setQuickInput(e.target.value)}
                 onKeyDown={handleQuickKeyDown}
-                placeholder="Type: J → John 3:16"
+                placeholder={
+                  worldEnabled && books.length > 0
+                    ? `Type: ${books[0].name} 1:1 or phrase`
+                    : "Type: J → John 3:16"
+                }
                 className={cn(
                   "h-7 text-xs relative bg-background",
                   quickSuggestion && quickSuggestion !== quickInput ? "text-transparent" : ""
@@ -713,6 +827,10 @@ export function SearchPanel() {
                 try {
                   await invoke("set_active_translation", { translationId: id })
                   useBibleStore.getState().setActiveTranslation(id)
+                  if (useWorldStore.getState().enabled) {
+                    const dto = await invoke<import("@/types/world").WorldModeStateDto>("world_get_state")
+                    useWorldStore.getState().syncFromDto(dto)
+                  }
                 } catch (err) { console.error(err) }
               }}
             >
@@ -747,6 +865,10 @@ export function SearchPanel() {
                 try {
                   await invoke("set_active_translation", { translationId: id })
                   useBibleStore.getState().setActiveTranslation(id)
+                  if (useWorldStore.getState().enabled) {
+                    const dto = await invoke<import("@/types/world").WorldModeStateDto>("world_get_state")
+                    useWorldStore.getState().syncFromDto(dto)
+                  }
                 } catch (err) { console.error(err) }
               }}
             >
@@ -767,6 +889,39 @@ export function SearchPanel() {
           </div>
         )}
       </div>
+
+      {/* World Mode active banner (only visible when World Mode is ON; Default UI stays pixel-for-pixel unchanged) */}
+      {worldEnabled && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 bg-emerald-500/5 px-3 py-1.5 text-[0.68rem]">
+          <div className="flex items-center gap-1.5 text-emerald-300">
+            <GlobeIcon className="size-3 shrink-0" />
+            {activeWorldPack ? (
+              <span>
+                <strong>{activeWorldPack.languageName}</strong> ·{" "}
+                {getCoverageBadgeLabel(activeWorldPack.coverage).label} (
+                {activeWorldPack.bookCount} books)
+              </span>
+            ) : (
+              <span>
+                World Mode{worldLanguage ? ` (${worldLanguage.toUpperCase()})` : ""} — no pack active
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <span className="inline-flex items-center gap-1" title="Spoken English references and quotes automatically map to this pack">
+              <MicIcon className="size-2.5 text-amber-400" />
+              English speech recognition
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorldStore.getState().setPickerOpen(true)}
+              className="font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
+            >
+              Change / Import
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Book search tab */}
       {activeTab === "book" && (
@@ -922,6 +1077,27 @@ export function SearchPanel() {
                     <p className="text-xs text-muted-foreground max-w-xs">
                       Connecting to local Bible translations. This will take just a moment.
                     </p>
+                  </>
+                ) : worldEnabled ? (
+                  <>
+                    <div className="rounded-full bg-emerald-500/10 p-3 text-emerald-400">
+                      <GlobeIcon className="size-7" />
+                    </div>
+                    <p className="text-sm font-medium text-foreground">
+                      No World Mode Bible Pack Selected
+                    </p>
+                    <p className="text-xs text-muted-foreground max-w-xs">
+                      Choose a language and download a cleared regional pack, or import a verified `.sqlite` pack from USB / WhatsApp.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => useWorldStore.getState().setPickerOpen(true)}
+                      className="gap-2 text-xs mt-1"
+                    >
+                      <GlobeIcon className="size-3.5" />
+                      Choose Language / Get Packs
+                    </Button>
                   </>
                 ) : (
                   <>
