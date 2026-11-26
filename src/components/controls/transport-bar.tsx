@@ -59,7 +59,7 @@ function WorldModeToggleButton() {
     : "Choose Language"
 
   return (
-    <div className="flex items-center gap-1">
+    <div data-tour="world-mode-toggle" className="flex items-center gap-1">
       <Button
         variant={enabled ? "secondary" : "ghost"}
         size="xs"
@@ -67,8 +67,8 @@ function WorldModeToggleButton() {
         onClick={() => void useWorldStore.getState().toggleWorldMode()}
         title={
           enabled
-            ? "World Mode active — click to switch back to Default Lifestone"
-            : "Switch to World Mode (regional languages & offline packs)"
+            ? "World Mode active — click to return safely to Normal Lifestone (your downloaded packs stay saved offline)"
+            : "Open World Mode — choose your country/language, download & unwrap offline Bible packs"
         }
         className={cn(
           "h-6 gap-1 px-2 text-[0.65rem] font-medium transition-colors motion-reduce:transition-none",
@@ -78,7 +78,7 @@ function WorldModeToggleButton() {
         )}
       >
         <GlobeIcon className="size-3" />
-        <span>World</span>
+        <span>{enabled ? "World ON" : "World"}</span>
       </Button>
 
       {enabled && (
@@ -86,7 +86,7 @@ function WorldModeToggleButton() {
           variant="outline"
           size="xs"
           onClick={() => useWorldStore.getState().setPickerOpen(true)}
-          title="Select country shortcut, language, download packs, or import offline .sqlite pack"
+          title="Open World Mode picker — switch country/language, download or import offline packs"
           className="h-6 border-emerald-500/30 bg-emerald-500/5 px-1.5 font-mono text-[0.625rem] text-emerald-300 hover:bg-emerald-500/15"
         >
           {summaryLabel}

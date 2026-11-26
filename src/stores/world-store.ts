@@ -360,14 +360,12 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
       })
       const dto = await invoke<WorldModeStateDto>("world_get_state")
       get().syncFromDto(dto)
-      if (get().enabled) {
-        await applyWorldModeToBackend({
-          enabled: true,
-          language: manifest.language,
-          country: get().country,
-          activePackId: manifest.id,
-        })
-      }
+      await applyWorldModeToBackend({
+        enabled: true,
+        language: manifest.language,
+        country: get().country,
+        activePackId: manifest.id,
+      })
       return manifest
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -420,14 +418,12 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
       set({ importPreview: null, importError: null })
       const dto = await invoke<WorldModeStateDto>("world_get_state")
       get().syncFromDto(dto)
-      if (get().enabled) {
-        await applyWorldModeToBackend({
-          enabled: true,
-          language: manifest.language,
-          country: get().country,
-          activePackId: manifest.id,
-        })
-      }
+      await applyWorldModeToBackend({
+        enabled: true,
+        language: manifest.language,
+        country: get().country,
+        activePackId: manifest.id,
+      })
       return manifest
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)

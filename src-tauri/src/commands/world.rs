@@ -22,6 +22,9 @@ use crate::state::AppState;
 pub const WORLD_CATALOG_URL: &str =
     "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/world-catalog-v1/catalog.json";
 
+/// Embedded offline seed catalog so first-run churches can browse all cleared languages/countries before connecting online.
+const EMBEDDED_WORLD_CATALOG_SEED: &str = include_str!("../../../world-catalog/catalog.json");
+
 const WORLD_PACKS_DIR_NAME: &str = "world_packs";
 const WORLD_STAGING_DIR_NAME: &str = "staging";
 const WORLD_CATALOG_CACHE_FILE: &str = "world_catalog.json";
@@ -886,7 +889,17 @@ pub fn world_set_mode(
 pub async fn world_fetch_catalog(app: AppHandle) -> Result<WorldCatalogFetchResult, String> {
     let app_data = resolve_app_data_root(&app)?;
     let cache_path = app_data.join(WORLD_CATALOG_CACHE_FILE);
-    fetch_catalog_from_url(WORLD_CATALOG_URL, &cache_path).await
+    match fetch_catalog_from_url(WORLD_CATALOG_URL, &cache_path).await {
+        Ok(res) => Ok(res),
+        Err(net_err) => {
+            let seeded = parse_and_filter_catalog(EMBEDDED_WORLD_CATALOG_SEED)?;
+            Ok(WorldCatalogFetchResult {
+                catalog: seeded,
+                from_cache: true,
+                cache_error: Some(net_err),
+            })
+        }
+    }
 }
 
 #[tauri::command]
@@ -894,7 +907,7 @@ pub fn world_get_cached_catalog(app: AppHandle) -> Result<Option<WorldCatalog>, 
     let app_data = resolve_app_data_root(&app)?;
     let cache_path = app_data.join(WORLD_CATALOG_CACHE_FILE);
     if !cache_path.is_file() {
-        return Ok(None);
+        return Ok(parse_and_filter_catalog(EMBEDDED_WORLD_CATALOG_SEED).ok());
     }
     load_cached_catalog_file(&cache_path).map(Some)
 }

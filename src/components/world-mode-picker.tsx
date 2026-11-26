@@ -70,6 +70,7 @@ export function WorldModePicker() {
   const [languageSearch, setLanguageSearch] = useState("")
   const [confirmDownload, setConfirmDownload] = useState<WorldCatalogEntry | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [unwrappedPack, setUnwrappedPack] = useState<WorldPackManifest | null>(null)
 
   useEffect(() => {
     if (isOpen && !catalog && !isCatalogLoading) {
@@ -258,8 +259,9 @@ export function WorldModePicker() {
     setConfirmDownload(null)
     const installed = await useWorldStore.getState().downloadPack(entry)
     if (installed) {
-      toast.success(`Installed ${installed.abbreviation} — ${installed.name}`, {
-        description: "Verified checksum and signature. Ready for offline use.",
+      setUnwrappedPack(installed)
+      toast.success(`Unwrapped ${installed.abbreviation} — ${installed.name}`, {
+        description: "Verified SHA-256 checksum & unpacked offline. Ready to browse chapters & verses!",
       })
     } else {
       const err = useWorldStore.getState().downloadProgressByPackId[entry.id]?.error
@@ -272,8 +274,9 @@ export function WorldModePicker() {
   const handleAcceptImport = async () => {
     const installed = await useWorldStore.getState().acceptImportPack()
     if (installed) {
-      toast.success(`Imported ${installed.abbreviation} (${installed.name})`, {
-        description: `Verified ${installed.verseCount.toLocaleString()} verses in quarantine before enabling.`,
+      setUnwrappedPack(installed)
+      toast.success(`Unwrapped ${installed.abbreviation} (${installed.name})`, {
+        description: `Verified ${installed.verseCount.toLocaleString()} verses in quarantine — saved 100% offline.`,
       })
     }
   }
@@ -327,6 +330,52 @@ export function WorldModePicker() {
         </DialogHeader>
 
         <div className="space-y-4">
+          {/* 3-Step Human-Friendly Flow Strip */}
+          <div className="grid grid-cols-3 gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2.5 text-[0.68rem]">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-emerald-300">1. Country / Language</p>
+              <p className="text-muted-foreground">Pick your language or tap a country shortcut.</p>
+            </div>
+            <div className="space-y-0.5 border-l border-border/60 pl-2">
+              <p className="font-semibold text-emerald-300">2. Download &amp; Unwrap</p>
+              <p className="text-muted-foreground">Unpacks once onto your PC — 100% offline forever.</p>
+            </div>
+            <div className="space-y-0.5 border-l border-border/60 pl-2">
+              <p className="font-semibold text-emerald-300">3. Chapters &amp; Normal Exit</p>
+              <p className="text-muted-foreground">Browse books &amp; verses, or return safely to Normal Mode.</p>
+            </div>
+          </div>
+
+          {/* Unwrapped & Ready Banner */}
+          {unwrappedPack && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2Icon className="size-4.5 shrink-0 text-emerald-400" />
+                <div>
+                  <p className="font-semibold text-foreground">
+                    Pack Unwrapped &amp; Saved Offline: {unwrappedPack.name} ({unwrappedPack.abbreviation})
+                  </p>
+                  <p className="text-[0.68rem] text-emerald-200/85">
+                    {unwrappedPack.bookCount} books · {unwrappedPack.verseCount.toLocaleString()} verses ready offline. You can return to Normal Mode anytime and your pack stays saved.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  className="h-7 gap-1.5 bg-emerald-600 text-xs text-white hover:bg-emerald-500"
+                  onClick={() => {
+                    setUnwrappedPack(null)
+                    useWorldStore.getState().setPickerOpen(false)
+                  }}
+                >
+                  <BookOpenIcon className="size-3.5" />
+                  Open Chapters &amp; Verses
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Transparent STT capability notice */}
           <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
             <MicIcon className="size-3.5 shrink-0 text-amber-400" />
