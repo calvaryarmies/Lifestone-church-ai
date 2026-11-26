@@ -18,9 +18,12 @@ import {
   CpuIcon,
   FolderArchiveIcon,
   GlobeIcon,
+  AwardIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SettingsDialog } from "@/components/settings-dialog"
+import { CreditsDialog } from "@/components/credits-dialog"
+import { useCreditsDialogStore } from "@/lib/credits-dialog-store"
 import { WorldModePicker } from "@/components/world-mode-picker"
 import { AudioModeConsole, AudioModeHeaderControl } from "@/components/audio-mode-console"
 import { HymnConsole } from "@/components/hymn-console"
@@ -398,6 +401,7 @@ export function TransportBar() {
           <Button
             variant="outline"
             size="sm"
+            data-tour="sessions-button"
             className="h-7 gap-1.5 px-2.5 text-xs border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
             title={
               activeSession
@@ -471,9 +475,21 @@ export function TransportBar() {
             )}
           </div>
 
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-tour="credits-button"
+            title="About Lifestone — Credits, Permissions & Licences"
+            aria-label="About Lifestone — Credits, Permissions & Licences"
+            onClick={() => useCreditsDialogStore.getState().openCredits()}
+          >
+            <AwardIcon className="size-3.5" />
+          </Button>
+
           <UpdateDialog />
           <FeedbackDialog screenCount={hdmiState.monitors.length || 1} />
           <SettingsDialog />
+          <CreditsDialog />
           <WorldModePicker />
           <AudioModeConsole />
           <HymnConsole />

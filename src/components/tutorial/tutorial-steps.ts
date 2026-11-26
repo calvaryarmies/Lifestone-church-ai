@@ -25,6 +25,24 @@ export const TUTORIAL_STEPS: Step[] = [
   },
   {
     ...STEP_DEFAULTS,
+    target: '[data-tour="world-mode-toggle"]',
+    title: "🌍 World Mode (Countries, Accents & Offline Packs)",
+    content:
+      "Switch into World Mode to browse cleared Bible translations by language or country shortcut. Download a regional pack once—it unwraps onto your PC for 100% offline chapters and verses, and you can return safely to Normal Mode anytime.",
+    placement: "bottom",
+    spotlightPadding: 4,
+  },
+  {
+    ...STEP_DEFAULTS,
+    target: '[data-tour="audio-mode-toggle"]',
+    title: "🎧 Audio Mode (Synchronized Streaming Scripture)",
+    content:
+      "Turn on optional online Audio Mode (powered by Faith Comes By Hearing / Bible Brain) to stream chapter audio with automatic verse-by-verse projection on the Verse Screen and NDI, chapter auto-continue, right-to-left & complex-script fonts, and safe offline drop recovery.",
+    placement: "bottom",
+    spotlightPadding: 4,
+  },
+  {
+    ...STEP_DEFAULTS,
     target: '[data-tour="projector-toggle"]',
     title: "🖥️ Live Projector Control",
     content:
@@ -143,10 +161,28 @@ export const TUTORIAL_STEPS: Step[] = [
   },
   {
     ...STEP_DEFAULTS,
+    target: '[data-tour="sessions-button"]',
+    title: "📁 Desktop Service Sessions",
+    content:
+      "Save your service's Media Bucket items, pinned Scriptures, and AI detections into dated folders on your Desktop—and resume any previous service session in one click.",
+    placement: "bottom",
+    spotlightPadding: 4,
+  },
+  {
+    ...STEP_DEFAULTS,
+    target: '[data-tour="credits-button"]',
+    title: "📜 Credits, Permissions & Stream Attribution",
+    content:
+      "View every Scripture translation, regional pack, audio source, font, and MIT open-source attribution in one place—or send a clean Credits Slide to your screen while keeping live NDI overlays concise.",
+    placement: "bottom",
+    spotlightPadding: 4,
+  },
+  {
+    ...STEP_DEFAULTS,
     target: '[data-tour="settings"]',
     title: "Settings & Options",
     content:
-      "Configure audio inputs, translation preferences, remote control, and keyboard hotkeys. You can restart this tutorial anytime here.",
+      "Configure audio inputs, Bible Brain API key overrides, translation preferences, remote control, and keyboard hotkeys. You can restart this tutorial anytime here.",
     placement: "bottom",
   },
 ]

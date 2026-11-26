@@ -41,10 +41,10 @@ const GROUPS = [
   {
     heading: "Legal",
     links: [
+      { label: "Credits & Licences", href: "/credits" },
       { label: "Privacy Policy", href: "#" },
       { label: "Terms of Service", href: "#" },
       { label: "Cookie Policy", href: "#" },
-      { label: "Testimonials", href: "#testimonials" },
     ],
   },
 ];

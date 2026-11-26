@@ -14,6 +14,7 @@ import {
   getTranslationAttribution,
   toTranslationCreditsSlide,
 } from "@/lib/translation-credits"
+import { useCreditsDialogStore } from "@/lib/credits-dialog-store"
 import { useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
 import { BIBLE_BRAIN_SOURCE_CREDIT } from "@/lib/bible-brain-provider"
 import { getCoverageBadgeLabel } from "@/data/world-regions"
@@ -155,9 +156,13 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
           </div>
 
           <div className="flex items-center justify-between pt-1 border-t border-border/60">
-            <span className="text-[0.625rem] text-muted-foreground">
-              {audioBible.languageName} · {audioBible.direction.toUpperCase()}
-            </span>
+            <button
+              type="button"
+              onClick={() => useCreditsDialogStore.getState().openCredits()}
+              className="text-[0.625rem] font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            >
+              All Credits &amp; Licences
+            </button>
             <Button
               variant="outline"
               size="sm"
@@ -173,7 +178,7 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
     )
   }
 
-  const attr = getTranslationAttribution(abbreviation) ?? TRANSLATION_ATTRIBUTIONS.NTBT
+  const attr = getTranslationAttribution(abbreviation) ?? TRANSLATION_ATTRIBUTIONS.KJV
 
   if (worldEnabled && activeWorldPack) {
     const cov = getCoverageBadgeLabel(activeWorldPack.coverage)
@@ -245,9 +250,13 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
           </div>
 
           <div className="flex items-center justify-between pt-1 border-t border-border/60">
-            <span className="text-[0.625rem] text-muted-foreground">
-              Release {activeWorldPack.releaseDate} · {activeWorldPack.languageName}
-            </span>
+            <button
+              type="button"
+              onClick={() => useCreditsDialogStore.getState().openCredits()}
+              className="text-[0.625rem] font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            >
+              All Credits &amp; Licences
+            </button>
             <Button
               variant="outline"
               size="sm"
@@ -311,16 +320,20 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
               e.preventDefault()
               void openExternalUrl(attr.url)
             }}
-            className="text-primary underline underline-offset-2 hover:text-primary/80"
+            className="text-primary underline underline-offset-2 hover:text-primary/80 break-all"
           >
             {attr.url}
           </a>
         </p>
 
         <div className="flex items-center justify-between pt-1 border-t border-border/60">
-          <span className="text-[0.625rem] text-muted-foreground">
-            Release {attr.releaseId} · v{attr.licenseVersion}
-          </span>
+          <button
+            type="button"
+            onClick={() => useCreditsDialogStore.getState().openCredits()}
+            className="text-[0.625rem] font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+          >
+            About &amp; All Credits ({attr.licenseVersion})
+          </button>
           <Button
             variant="outline"
             size="sm"
