@@ -16,6 +16,7 @@
     "build:bible": "bun run data/build-bible-db.ts && bun run data/import-ntbt.ts",
     "import:ntbt": "bun run data/import-ntbt.ts",
     "build:pack": "bun run tools/build-pack.ts",
+    "sync:ebible": "bun run tools/sync-ebible.ts",
     "download:model": "bun run data/download-model.ts",
     "export:verses": "bun run data/compute-embeddings.ts",
     "quantize:model": "optimum-cli onnxruntime quantize --onnx_model models/qwen3-embedding-0.6b/ --arm64 -o models/qwen3-embedding-0.6b-int8/",

@@ -51,17 +51,25 @@ pub struct WorldPackManifest {
     pub countries: Vec<String>,
     pub coverage: String,
     pub license_name: String,
+    #[serde(default)]
+    pub license_url: String,
     pub license_text: String,
     pub credit_text: String,
     pub source_url: String,
     pub release_date: String,
     pub pack_version: String,
+    #[serde(default = "default_text_direction")]
+    pub text_direction: String,
     pub cleared: bool,
     pub content_checksum: String,
     pub size_bytes: u64,
     pub file_sha256: String,
     pub book_count: usize,
     pub verse_count: usize,
+}
+
+fn default_text_direction() -> String {
+    "ltr".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,11 +372,17 @@ fn load_and_verify_manifest_and_content(
     let countries_json = req("countries")?;
     let coverage = req("coverage")?;
     let license_name = req("license_name")?;
+    let license_url = raw_kv.get("license_url").cloned().unwrap_or_default();
     let license_text = req("license_text")?;
     let credit_text = req("credit_text")?;
     let source_url = req("source_url")?;
     let release_date = req("release_date")?;
     let pack_version = req("pack_version")?;
+    let text_direction = raw_kv
+        .get("text_direction")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s == "ltr" || s == "rtl")
+        .unwrap_or_else(|| "ltr".to_string());
     let cleared_str = req("cleared")?;
     let expected_content_checksum = req("content_checksum")?;
 
@@ -376,6 +390,9 @@ fn load_and_verify_manifest_and_content(
     ensure_safe_text("language", &language, false)?;
     ensure_safe_text("language_name", &language_name, false)?;
     ensure_safe_text("license_name", &license_name, false)?;
+    if !license_url.is_empty() {
+        ensure_safe_text("license_url", &license_url, false)?;
+    }
     ensure_safe_text("license_text", &license_text, true)?;
     ensure_safe_text("credit_text", &credit_text, true)?;
     ensure_safe_text("release_date", &release_date, false)?;
@@ -546,11 +563,13 @@ fn load_and_verify_manifest_and_content(
             countries,
             coverage,
             license_name,
+            license_url,
             license_text,
             credit_text,
             source_url,
             release_date,
             pack_version,
+            text_direction,
             cleared: true,
             content_checksum: actual_checksum,
             size_bytes,

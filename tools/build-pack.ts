@@ -185,15 +185,21 @@ function normalizeForSearch(input: string): string {
 
 function cleanUsfmInlineText(raw: string): string {
   let s = raw;
-  // Remove footnotes and cross-references completely
-  s = s.replace(/\\fe?\s.*?\\fe?\*/g, "");
-  s = s.replace(/\\x\s.*?\\x\*/g, "");
+  // Remove footnotes, endnotes, cross-references, figure captions, reference quotes, alternate verse markers
+  s = s.replace(/\\fe?\s[\s\S]*?\\fe?\*/g, "");
+  s = s.replace(/\\x\s[\s\S]*?\\x\*/g, "");
+  s = s.replace(/\\fig\s[\s\S]*?\\fig\*/g, "");
+  s = s.replace(/\\rq\s[\s\S]*?\\rq\*/g, "");
+  s = s.replace(/\\va\s[\s\S]*?\\va\*/g, "");
+  s = s.replace(/\\vp\s[\s\S]*?\\vp\*/g, "");
   // Unwrap word-level metadata: \w visible|strong="G123"\w* -> visible
   s = s.replace(/\\\+?w\s+([^|\\]+?)(?:\|[^\\]*)?\\\+?w\*/g, "$1");
   // Unwrap closing markers like \nd*, \add*, \wj*, \tl*, \qt*, \it*, \bd*, \qs*, \sig*, \bk*, \pn*
   s = s.replace(/\\\+?[a-z]+[a-z0-9]*\*/g, "");
   // Unwrap remaining opening inline markers like \nd , \add , \wj , etc.
-  s = s.replace(/\\\+?[a-z]+[a-z0-9]*(?:\s+|(?=[“"‘'(\[]))/g, "");
+  s = s.replace(/\\\+?[a-z]+[a-z0-9]*(?:\s+|(?=[“"‘'(\[«]))/g, "");
+  // Strip any orphan trailing tag tokens without payload (e.g. \selah*)
+  s = s.replace(/\\\+?[a-z]+[a-z0-9]*\b/g, "");
   // Collapse line-wrap / USFM indentation whitespace without modifying punctuation/brackets/text
   return s.replace(/\s+/g, " ").trim();
 }
@@ -262,11 +268,11 @@ function parseUsfmDirectory(dirPath: string): { books: ParsedBook[]; verses: Par
         bookCode = rest.split(/\s+/)[0]?.toUpperCase() ?? "";
         continue;
       }
-      if (marker === "h") { hName = rest; continue; }
-      if (marker === "toc1") { toc1Name = rest; continue; }
-      if (marker === "toc2") { toc2Name = rest; continue; }
-      if (marker === "toc3") { abbrName = rest; continue; }
-      if (marker === "mt1" || marker === "mt") { if (!mt1Name) mt1Name = rest; continue; }
+      if (marker === "h") { hName = cleanUsfmInlineText(rest); continue; }
+      if (marker === "toc1") { toc1Name = cleanUsfmInlineText(rest); continue; }
+      if (marker === "toc2") { toc2Name = cleanUsfmInlineText(rest); continue; }
+      if (marker === "toc3") { abbrName = cleanUsfmInlineText(rest); continue; }
+      if (marker === "mt1" || marker === "mt") { if (!mt1Name) mt1Name = cleanUsfmInlineText(rest); continue; }
 
       if (marker === "c") {
         flushVerse();
@@ -278,13 +284,16 @@ function parseUsfmDirectory(dirPath: string): { books: ParsedBook[]; verses: Par
       }
 
       if (marker === "v") {
-        flushVerse();
-        const vm = rest.match(/^(\d+)(?:-\d+)?[a-zA-Z]?\s*(.*)$/);
-        if (vm && currentChapter > 0) {
-          const vs = parseInt(vm[1], 10);
-          if (Number.isFinite(vs) && vs > 0) {
-            currentVerseNum = vs;
-            currentVerseText = vm[2] ?? "";
+        const inlineParts = line.split(/(?=\\v\s+\d+)/);
+        for (const part of inlineParts) {
+          const vm = part.trim().match(/^\\v\s+(\d+)(?:-\d+)?[a-zA-Z]?\s*(.*)$/);
+          if (vm && currentChapter > 0) {
+            flushVerse();
+            const vs = parseInt(vm[1], 10);
+            if (Number.isFinite(vs) && vs > 0) {
+              currentVerseNum = vs;
+              currentVerseText = vm[2] ?? "";
+            }
           }
         }
         continue;
@@ -563,14 +572,38 @@ function inferCoverage(books: ParsedBook[]): "full" | "nt" | "portions" {
   return hasFullNt ? "nt" : "portions";
 }
 
-function main(): void {
-  const args = parseCliArgs(process.argv.slice(2));
+export interface BuildPackResult {
+  status: "ok";
+  output: string;
+  id: string;
+  abbreviation: string;
+  name: string;
+  language: string;
+  languageName: string;
+  countries: string[];
+  coverage: "full" | "nt" | "portions";
+  licenseName: string;
+  licenseUrl: string;
+  licenseText: string;
+  creditText: string;
+  sourceUrl: string;
+  releaseDate: string;
+  packVersion: string;
+  textDirection: "ltr" | "rtl";
+  cleared: true;
+  downloadUrl: string;
+  sha256: string;
+  sizeBytes: number;
+  bookCount: number;
+  verseCount: number;
+  contentChecksum: string;
+}
 
-  if (args.help) {
-    printUsage();
-    process.exit(0);
-  }
+function sanitizeSingleLine(raw: string, maxLen = 400): string {
+  return raw.replace(/[\r\n\t\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
 
+export function buildWorldPack(args: Record<string, string>): BuildPackResult {
   const requiredFields = [
     "input",
     "output",
@@ -588,35 +621,30 @@ function main(): void {
 
   const missing = requiredFields.filter((f) => !args[f] || args[f].trim().length === 0);
   if (missing.length > 0) {
-    console.error(
+    throw new Error(
       `REFUSED: Missing required pack/licensing metadata: ${missing.map((m) => `--${m}`).join(", ")}.`
     );
-    printUsage();
-    process.exit(1);
   }
 
   if (args.cleared !== "true") {
-    console.error(
+    throw new Error(
       "REFUSED: You must explicitly attest rights clearance with --cleared true (only clearly licensed/public-domain translations may be built)."
     );
-    process.exit(1);
   }
 
-  const packId = args.id.trim();
+  const packId = args.id.trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(packId)) {
-    console.error(
+    throw new Error(
       `REFUSED: Invalid --id '${packId}'. Must be 2-64 chars of lowercase letters, digits, '-' or '_'.`
     );
-    process.exit(1);
   }
 
   const countries = args.countries
     .split(",")
     .map((c) => c.trim().toUpperCase())
-    .filter((c) => c.length > 0);
+    .filter((c) => /^[A-Z]{2}$/.test(c));
   if (countries.length === 0) {
-    console.error("REFUSED: --countries must contain at least one ISO country code (e.g. NG).");
-    process.exit(1);
+    throw new Error("REFUSED: --countries must contain at least one ISO-3166 2-letter code (e.g. NG).");
   }
 
   const inputPath = resolve(args.input);
@@ -639,24 +667,27 @@ function main(): void {
   } else if (fmt === "json") {
     parsed = parseJsonFile(inputPath);
   } else {
-    console.error(`REFUSED: Unsupported --format '${fmt}'. Expected usfm, vpl, or json.`);
-    process.exit(1);
+    throw new Error(`REFUSED: Unsupported --format '${fmt}'. Expected usfm, vpl, or json.`);
   }
 
   if (parsed.books.length === 0 || parsed.verses.length === 0) {
-    console.error("REFUSED: Input contained 0 parsed books or verses.");
-    process.exit(1);
+    throw new Error("REFUSED: Input contained 0 parsed books or verses.");
   }
 
   // Deduplicate verses deterministically by (bookNumber, chapter, verse) keeping first occurrence
   const verseKeySet = new Set<string>();
   const dedupedVerses: ParsedVerse[] = [];
   for (const v of parsed.verses) {
+    if (v.chapter < 1 || v.chapter > 200 || v.verse < 1 || v.verse > 300) continue;
     const key = `${v.bookNumber}:${v.chapter}:${v.verse}`;
     if (!verseKeySet.has(key)) {
       verseKeySet.add(key);
       dedupedVerses.push(v);
     }
+  }
+
+  if (dedupedVerses.length === 0) {
+    throw new Error("REFUSED: Pack produced 0 valid scripture coordinates.");
   }
 
   dedupedVerses.sort((a, b) =>
@@ -667,26 +698,39 @@ function main(): void {
       : a.verse - b.verse
   );
 
-  const books = [...parsed.books].sort((a, b) => a.bookNumber - b.bookNumber);
+  // Only include books that actually have verses
+  const activeBookNums = new Set(dedupedVerses.map((v) => v.bookNumber));
+  const books = parsed.books
+    .filter((b) => activeBookNums.has(b.bookNumber))
+    .map((b) => ({
+      ...b,
+      name: sanitizeSingleLine(b.name, 120) || CANON_BY_NUM.get(b.bookNumber)?.name || `Book ${b.bookNumber}`,
+      abbreviation: sanitizeSingleLine(b.abbreviation, 24) || CANON_BY_NUM.get(b.bookNumber)?.abbr || `B${b.bookNumber}`,
+    }))
+    .sort((a, b) => a.bookNumber - b.bookNumber);
+
   const coverage = args.coverage && ["full", "nt", "portions"].includes(args.coverage)
     ? (args.coverage as "full" | "nt" | "portions")
     : inferCoverage(books);
-  const releaseDate = (args["release-date"] || new Date().toISOString().slice(0, 10)).trim();
-  const packVersion = (args["pack-version"] || "1.0.0").trim();
+  const releaseDate = sanitizeSingleLine(args["release-date"] || new Date().toISOString().slice(0, 10), 40);
+  const packVersion = sanitizeSingleLine(args["pack-version"] || "1.0.0", 40);
+  const textDirection: "ltr" | "rtl" = args["text-direction"]?.toLowerCase() === "rtl" ? "rtl" : "ltr";
+  const licenseUrl = sanitizeSingleLine(args["license-url"] || args["source-url"], 512);
 
+  const abbr = sanitizeSingleLine(args.abbr, 24) || packId.slice(0, 8).toUpperCase();
   const manifestMap: Record<string, string> = {
     schema_version: "1",
     id: packId,
-    abbreviation: args.abbr.trim(),
-    name: args.name.trim(),
-    language: args.language.trim().toLowerCase(),
-    language_name: args["language-name"].trim(),
+    abbreviation: abbr,
+    name: sanitizeSingleLine(args.name, 300),
+    language: sanitizeSingleLine(args.language, 24).toLowerCase(),
+    language_name: sanitizeSingleLine(args["language-name"], 150),
     countries: JSON.stringify(countries),
     coverage,
-    license_name: args["license-name"].trim(),
-    license_text: args["license-text"].trim(),
-    credit_text: args["credit-text"].trim(),
-    source_url: args["source-url"].trim(),
+    license_name: sanitizeSingleLine(args["license-name"], 180),
+    license_text: args["license-text"].replace(/\x00/g, "").trim().slice(0, 30000),
+    credit_text: args["credit-text"].replace(/\x00/g, "").trim().slice(0, 8000),
+    source_url: sanitizeSingleLine(args["source-url"], 512),
     release_date: releaseDate,
     pack_version: packVersion,
     cleared: "true",
@@ -698,99 +742,110 @@ function main(): void {
   rmSync(outputPath, { force: true });
 
   const db = new Database(outputPath);
-  db.exec(`
-    PRAGMA journal_mode = DELETE;
-    PRAGMA page_size = 4096;
+  try {
+    db.exec(`
+      PRAGMA journal_mode = DELETE;
+      PRAGMA page_size = 4096;
 
-    CREATE TABLE pack_manifest (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-
-    CREATE TABLE books (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      book_number INTEGER NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      abbreviation TEXT NOT NULL,
-      testament TEXT NOT NULL
-    );
-
-    CREATE TABLE verses (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      book_number INTEGER NOT NULL,
-      book_name TEXT NOT NULL,
-      book_abbreviation TEXT NOT NULL,
-      chapter INTEGER NOT NULL,
-      verse INTEGER NOT NULL,
-      text TEXT NOT NULL,
-      UNIQUE(book_number, chapter, verse)
-    );
-
-    CREATE INDEX idx_verses_lookup ON verses(book_number, chapter, verse);
-
-    CREATE TABLE verses_search (
-      id INTEGER PRIMARY KEY,
-      book_number INTEGER NOT NULL,
-      chapter INTEGER NOT NULL,
-      verse INTEGER NOT NULL,
-      search_text TEXT NOT NULL
-    );
-
-    CREATE VIRTUAL TABLE verses_search_fts USING fts5(
-      search_text,
-      content='verses_search',
-      content_rowid='id',
-      tokenize='unicode61 remove_diacritics 2'
-    );
-  `);
-
-  const insertManifest = db.prepare("INSERT INTO pack_manifest (key, value) VALUES (?1, ?2)");
-  const insertBook = db.prepare(
-    "INSERT INTO books (book_number, name, abbreviation, testament) VALUES (?1, ?2, ?3, ?4)"
-  );
-  const insertVerse = db.prepare(
-    "INSERT INTO verses (book_number, book_name, book_abbreviation, chapter, verse, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
-  );
-  const insertSearch = db.prepare(
-    "INSERT INTO verses_search (id, book_number, chapter, verse, search_text) VALUES (?1, ?2, ?3, ?4, ?5)"
-  );
-
-  const tx = db.transaction(() => {
-    for (const [k, v] of Object.entries(manifestMap)) {
-      insertManifest.run(k, v);
-    }
-    insertManifest.run("content_checksum", contentChecksum);
-
-    for (const b of books) {
-      insertBook.run(b.bookNumber, b.name, b.abbreviation, b.testament);
-    }
-
-    let id = 1;
-    for (const v of dedupedVerses) {
-      insertVerse.run(
-        v.bookNumber,
-        v.bookName,
-        v.bookAbbreviation,
-        v.chapter,
-        v.verse,
-        v.text
+      CREATE TABLE pack_manifest (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
-      insertSearch.run(id, v.bookNumber, v.chapter, v.verse, normalizeForSearch(v.text));
-      id++;
+
+      CREATE TABLE books (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        book_number INTEGER NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        abbreviation TEXT NOT NULL,
+        testament TEXT NOT NULL
+      );
+
+      CREATE TABLE verses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        book_number INTEGER NOT NULL,
+        book_name TEXT NOT NULL,
+        book_abbreviation TEXT NOT NULL,
+        chapter INTEGER NOT NULL,
+        verse INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        UNIQUE(book_number, chapter, verse)
+      );
+
+      CREATE INDEX idx_verses_lookup ON verses(book_number, chapter, verse);
+
+      CREATE TABLE verses_search (
+        id INTEGER PRIMARY KEY,
+        book_number INTEGER NOT NULL,
+        chapter INTEGER NOT NULL,
+        verse INTEGER NOT NULL,
+        search_text TEXT NOT NULL
+      );
+
+      CREATE VIRTUAL TABLE verses_search_fts USING fts5(
+        search_text,
+        content='verses_search',
+        content_rowid='id',
+        tokenize='unicode61 remove_diacritics 2'
+      );
+    `);
+
+    const insertManifest = db.prepare("INSERT INTO pack_manifest (key, value) VALUES (?1, ?2)");
+    const insertBook = db.prepare(
+      "INSERT INTO books (book_number, name, abbreviation, testament) VALUES (?1, ?2, ?3, ?4)"
+    );
+    const insertVerse = db.prepare(
+      "INSERT INTO verses (book_number, book_name, book_abbreviation, chapter, verse, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+    );
+    const insertSearch = db.prepare(
+      "INSERT INTO verses_search (id, book_number, chapter, verse, search_text) VALUES (?1, ?2, ?3, ?4, ?5)"
+    );
+
+    const tx = db.transaction(() => {
+      for (const [k, v] of Object.entries(manifestMap)) {
+        insertManifest.run(k, v);
+      }
+      insertManifest.run("content_checksum", contentChecksum);
+      insertManifest.run("license_url", licenseUrl);
+      insertManifest.run("text_direction", textDirection);
+
+      for (const b of books) {
+        insertBook.run(b.bookNumber, b.name, b.abbreviation, b.testament);
+      }
+
+      let id = 1;
+      for (const v of dedupedVerses) {
+        insertVerse.run(
+          v.bookNumber,
+          v.bookName,
+          v.bookAbbreviation,
+          v.chapter,
+          v.verse,
+          v.text
+        );
+        insertSearch.run(id, v.bookNumber, v.chapter, v.verse, normalizeForSearch(v.text));
+        id++;
+      }
+
+      db.exec("INSERT INTO verses_search_fts(verses_search_fts) VALUES('rebuild');");
+    });
+
+    tx();
+    db.exec("VACUUM;");
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // Ignore close error on failed build cleanup
     }
-
-    db.exec("INSERT INTO verses_search_fts(verses_search_fts) VALUES('rebuild');");
-  });
-
-  tx();
-  db.exec("VACUUM;");
-  db.close();
+  }
 
   const fileBytes = readFileSync(outputPath);
   const fileSha256 = createHash("sha256").update(fileBytes).digest("hex");
   const sizeBytes = fileBytes.length;
 
-  const catalogEntry = {
+  const catalogEntry: BuildPackResult = {
+    status: "ok",
+    output: outputPath,
     id: packId,
     abbreviation: manifestMap.abbreviation,
     name: manifestMap.name,
@@ -799,11 +854,13 @@ function main(): void {
     countries,
     coverage,
     licenseName: manifestMap.license_name,
+    licenseUrl,
     licenseText: manifestMap.license_text,
     creditText: manifestMap.credit_text,
     sourceUrl: manifestMap.source_url,
     releaseDate,
     packVersion,
+    textDirection,
     cleared: true,
     downloadUrl:
       (args["download-url"] ||
@@ -822,17 +879,27 @@ function main(): void {
     Bun.write(entryPath, JSON.stringify(catalogEntry, null, 2) + "\n");
   }
 
-  console.log(
-    JSON.stringify(
-      {
-        status: "ok",
-        output: outputPath,
-        ...catalogEntry,
-      },
-      null,
-      2
-    )
-  );
+  return catalogEntry;
 }
 
-main();
+function main(): void {
+  const args = parseCliArgs(process.argv.slice(2));
+  if (args.help) {
+    printUsage();
+    process.exit(0);
+  }
+  try {
+    const res = buildWorldPack(args);
+    console.log(JSON.stringify(res, null, 2));
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    if (String(err).includes("Missing required")) {
+      printUsage();
+    }
+    process.exit(1);
+  }
+}
+
+if (import.meta.main) {
+  main();
+}

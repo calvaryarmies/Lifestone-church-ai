@@ -67,6 +67,7 @@ export function WorldModePicker() {
   const isInspectingImport = useWorldStore((s) => s.isInspectingImport)
 
   const [countrySearch, setCountrySearch] = useState("")
+  const [languageSearch, setLanguageSearch] = useState("")
   const [confirmDownload, setConfirmDownload] = useState<WorldCatalogEntry | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
@@ -76,21 +77,58 @@ export function WorldModePicker() {
     }
   }, [isOpen, catalog, isCatalogLoading])
 
+  const allCountries = useMemo(() => {
+    const byCode = new Map<string, { code: string; name: string; suggestedLanguages: string[] }>()
+    for (const c of WORLD_COUNTRY_SUGGESTIONS) {
+      byCode.set(c.code.toUpperCase(), {
+        code: c.code.toUpperCase(),
+        name: c.name,
+        suggestedLanguages: [...c.suggestedLanguages],
+      })
+    }
+    let displayNames: Intl.DisplayNames | null = null
+    try {
+      displayNames = new Intl.DisplayNames(["en"], { type: "region" })
+    } catch {
+      displayNames = null
+    }
+    for (const entry of [...installedPacks, ...(catalog?.packs ?? [])]) {
+      for (const rawCode of entry.countries ?? []) {
+        const code = rawCode.toUpperCase()
+        if (!/^[A-Z]{2}$/.test(code) || code === "ZZ") continue
+        let item = byCode.get(code)
+        if (!item) {
+          item = {
+            code,
+            name: displayNames?.of(code) || code,
+            suggestedLanguages: [],
+          }
+          byCode.set(code, item)
+        }
+        const lang = entry.language.toLowerCase()
+        if (!item.suggestedLanguages.includes(lang)) {
+          item.suggestedLanguages.push(lang)
+        }
+      }
+    }
+    return Array.from(byCode.values()).sort((a, b) => a.name.localeCompare(b.name))
+  }, [installedPacks, catalog])
+
   const selectedCountryMeta = useMemo(
     () =>
-      WORLD_COUNTRY_SUGGESTIONS.find(
+      allCountries.find(
         (c) => c.code.toUpperCase() === (country ?? "").toUpperCase()
       ) ?? null,
-    [country]
+    [allCountries, country]
   )
 
   const filteredCountries = useMemo(() => {
     const q = countrySearch.trim().toLowerCase()
-    if (!q) return WORLD_COUNTRY_SUGGESTIONS
-    return WORLD_COUNTRY_SUGGESTIONS.filter(
+    if (!q) return allCountries
+    return allCountries.filter(
       (c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
     )
-  }, [countrySearch])
+  }, [allCountries, countrySearch])
 
   // Discover languages from installed packs, catalog entries, and country suggestions
   const languageChoices = useMemo(() => {
@@ -124,14 +162,28 @@ export function WorldModePicker() {
     }
     if (selectedCountryMeta) {
       for (const code of selectedCountryMeta.suggestedLanguages) {
-        ensure(code)
+        if (map.has(code) || (catalog?.packs.length ?? 0) === 0) {
+          ensure(code)
+        }
       }
     }
 
-    const list = Array.from(map.values())
-    // Prioritize country suggestions, then installed packs, then catalog packs
+    let list = Array.from(map.values())
+    const q = languageSearch.trim().toLowerCase()
+    if (q) {
+      list = list.filter(
+        (l) =>
+          l.code.includes(q) ||
+          l.name.toLowerCase().includes(q) ||
+          l.nativeName.toLowerCase().includes(q)
+      )
+    }
+
+    // Prioritize selected language, country suggestions, installed packs, then native name
     const suggestedOrder = selectedCountryMeta?.suggestedLanguages ?? []
     list.sort((a, b) => {
+      if (language && a.code === language.toLowerCase()) return -1
+      if (language && b.code === language.toLowerCase()) return 1
       const aIdx = suggestedOrder.indexOf(a.code)
       const bIdx = suggestedOrder.indexOf(b.code)
       if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx
@@ -141,7 +193,7 @@ export function WorldModePicker() {
       return a.nativeName.localeCompare(b.nativeName)
     })
     return list
-  }, [installedPacks, catalog, selectedCountryMeta])
+  }, [installedPacks, catalog, selectedCountryMeta, languageSearch, language])
 
   const visibleInstalledPacks = useMemo(() => {
     if (!language) return installedPacks
@@ -163,16 +215,19 @@ export function WorldModePicker() {
     return entries.filter((entry) => {
       if (installedIds.has(entry.id)) return false
       if (language && entry.language.toLowerCase() !== language.toLowerCase()) return false
+      if (!language && country) {
+        return entry.countries.some((c) => c.toUpperCase() === country.toUpperCase())
+      }
       return true
     })
-  }, [catalog, installedIds, language])
+  }, [catalog, installedIds, language, country])
 
   const handleSelectCountry = async (code: string | null) => {
     if (!code) {
       await useWorldStore.getState().selectCountry(null)
       return
     }
-    const meta = WORLD_COUNTRY_SUGGESTIONS.find((c) => c.code === code)
+    const meta = allCountries.find((c) => c.code === code)
     // Country is a shortcut that suggests languages — never forces one if user already picked another
     const currentLang = useWorldStore.getState().language
     const suggested =
@@ -282,17 +337,25 @@ export function WorldModePicker() {
 
           {/* Language-first Picker */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">
-                1. Language
-              </span>
-              {selectedCountryMeta && (
-                <span className="text-[0.68rem] text-emerald-400">
-                  Suggested for {selectedCountryMeta.name} (you can pick any language)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  1. Language ({languageChoices.length})
                 </span>
-              )}
+                {selectedCountryMeta && (
+                  <span className="text-[0.68rem] text-emerald-400">
+                    Suggested for {selectedCountryMeta.name}
+                  </span>
+                )}
+              </div>
+              <Input
+                value={languageSearch}
+                onChange={(e) => setLanguageSearch(e.target.value)}
+                placeholder="Search language (e.g. Hausa, Igbo, Spanish)..."
+                className="h-6.5 w-56 text-xs"
+              />
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto pr-1">
               <Button
                 size="xs"
                 variant={language === null ? "default" : "outline"}
@@ -301,7 +364,7 @@ export function WorldModePicker() {
               >
                 All Languages
               </Button>
-              {languageChoices.map((lang) => {
+              {languageChoices.slice(0, languageSearch.trim() ? 60 : 28).map((lang) => {
                 const isSelected = language?.toLowerCase() === lang.code.toLowerCase()
                 const isSuggested =
                   selectedCountryMeta?.suggestedLanguages.includes(lang.code) ?? false
@@ -649,7 +712,7 @@ export function WorldModePicker() {
                 })}
 
                 {/* Downloadable Catalog Packs (cleared === true only) */}
-                {visibleDownloadablePacks.map((entry) => {
+                {visibleDownloadablePacks.slice(0, 80).map((entry) => {
                   const prog = progressByPack[entry.id]
                   const isDownloading =
                     prog?.status === "downloading" || prog?.status === "verifying"
@@ -736,6 +799,12 @@ export function WorldModePicker() {
                     </div>
                   )
                 })}
+
+                {visibleDownloadablePacks.length > 80 && (
+                  <p className="px-2 py-1 text-center text-[0.68rem] text-muted-foreground">
+                    Showing 80 of {visibleDownloadablePacks.length} packs — choose a language or country filter above to narrow results.
+                  </p>
+                )}
 
                 {visibleInstalledPacks.length === 0 && visibleDownloadablePacks.length === 0 && (
                   <div className="p-6 text-center text-xs text-muted-foreground">

@@ -134,7 +134,21 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
 
           <div className="rounded border border-border/60 bg-muted/20 p-2 space-y-1 text-[0.68rem] text-muted-foreground">
             <p className="font-medium text-foreground/80">
-              License: {activeWorldPack.licenseName}
+              License:{" "}
+              {activeWorldPack.licenseUrl ? (
+                <a
+                  href={activeWorldPack.licenseUrl}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    void openExternalUrl(activeWorldPack.licenseUrl!)
+                  }}
+                  className="text-primary underline underline-offset-2 hover:text-primary/80"
+                >
+                  {activeWorldPack.licenseName}
+                </a>
+              ) : (
+                activeWorldPack.licenseName
+              )}
             </p>
             <p className="leading-relaxed">{activeWorldPack.licenseText}</p>
             <p>
@@ -1145,7 +1159,10 @@ export function SearchPanel() {
                         <span className="w-6 shrink-0 text-right text-sm font-semibold text-primary">
                           {verse.verse}
                         </span>
-                        <p className="flex-1 text-sm leading-relaxed text-foreground/80">
+                        <p
+                          dir={activeWorldPack?.textDirection === "rtl" ? "rtl" : undefined}
+                          className="flex-1 text-sm leading-relaxed text-foreground/80"
+                        >
                           {verse.text}
                         </p>
                         {queuedVerseKeys.has(`${verse.book_number}:${verse.chapter}:${verse.verse}`) ? (

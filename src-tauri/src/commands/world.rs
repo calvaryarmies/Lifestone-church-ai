@@ -41,11 +41,15 @@ pub struct WorldCatalogEntry {
     pub countries: Vec<String>,
     pub coverage: String,
     pub license_name: String,
+    #[serde(default)]
+    pub license_url: String,
     pub license_text: String,
     pub credit_text: String,
     pub source_url: String,
     pub release_date: String,
     pub pack_version: String,
+    #[serde(default = "default_text_direction")]
+    pub text_direction: String,
     #[serde(default)]
     pub cleared: bool,
     pub download_url: String,
@@ -72,6 +76,10 @@ pub struct WorldCatalog {
 
 fn default_schema_version() -> u32 {
     1
+}
+
+fn default_text_direction() -> String {
+    "ltr".to_string()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1388,8 +1396,8 @@ mod tests {
         let catalog_path = repo_root.join("world-catalog/catalog.json");
         let raw_catalog = fs::read_to_string(&catalog_path).unwrap();
         let catalog = parse_and_filter_catalog(&raw_catalog).unwrap();
-        // 3rd sample entry has cleared:false so parser must filter to strictly the 2 cleared packs
-        assert_eq!(catalog.packs.len(), 2);
+        assert!(catalog.packs.len() >= 2);
+        assert!(catalog.packs.iter().all(|p| p.cleared));
 
         let yor_path = repo_root.join("world-catalog/packs/yor-open.sqlite");
         if yor_path.is_file() {

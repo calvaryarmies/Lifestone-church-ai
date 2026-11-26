@@ -10,11 +10,13 @@ export interface WorldPackManifest {
   countries: string[];
   coverage: WorldPackCoverage;
   licenseName: string;
+  licenseUrl?: string;
   licenseText: string;
   creditText: string;
   sourceUrl: string;
   releaseDate: string;
   packVersion: string;
+  textDirection?: "ltr" | "rtl";
   cleared: boolean;
   contentChecksum: string;
   sizeBytes: number;
@@ -37,11 +39,13 @@ export interface WorldCatalogEntry {
   countries: string[];
   coverage: WorldPackCoverage;
   licenseName: string;
+  licenseUrl?: string;
   licenseText: string;
   creditText: string;
   sourceUrl: string;
   releaseDate: string;
   packVersion: string;
+  textDirection?: "ltr" | "rtl";
   cleared: boolean;
   downloadUrl: string;
   sha256: string;
