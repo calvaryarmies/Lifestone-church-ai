@@ -18,9 +18,12 @@ import {
   CpuIcon,
   FolderArchiveIcon,
   GlobeIcon,
+  AwardIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SettingsDialog } from "@/components/settings-dialog"
+import { CreditsDialog } from "@/components/credits-dialog"
+import { useCreditsDialogStore } from "@/lib/credits-dialog-store"
 import { WorldModePicker } from "@/components/world-mode-picker"
 import { HymnConsole } from "@/components/hymn-console"
 import { UpdateDialog } from "@/components/update-dialog"
@@ -467,9 +470,21 @@ export function TransportBar() {
             )}
           </div>
 
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-tour="credits-button"
+            title="About Lifestone — Credits, Permissions & Licences"
+            aria-label="About Lifestone — Credits, Permissions & Licences"
+            onClick={() => useCreditsDialogStore.getState().openCredits()}
+          >
+            <AwardIcon className="size-3.5" />
+          </Button>
+
           <UpdateDialog />
           <FeedbackDialog screenCount={hdmiState.monitors.length || 1} />
           <SettingsDialog />
+          <CreditsDialog />
           <WorldModePicker />
           <HymnConsole />
         </div>

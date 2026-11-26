@@ -41,10 +41,12 @@ import {
   HelpCircleIcon,
   GraduationCapIcon,
   BrainCircuitIcon,
+  AwardIcon,
 } from "lucide-react"
 import { useSettingsStore, useBroadcastStore, useWorldStore } from "@/stores"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useSettingsDialogStore } from "@/lib/settings-dialog"
+import { CreditsListContent } from "@/components/credits-dialog"
 import { openExternalUrl } from "@/lib/open-external"
 import {
   TRANSLATION_ATTRIBUTIONS,
@@ -57,7 +59,7 @@ import type { DeviceInfo } from "@/types/audio"
 /*  Nav definition                                                            */
 /* -------------------------------------------------------------------------- */
 
-type NavSection = "audio" | "speech" | "bible" | "display" | "api-keys" | "remote" | "help"
+type NavSection = "audio" | "speech" | "bible" | "display" | "api-keys" | "remote" | "credits" | "help"
 
 const navItems: { name: string; id: NavSection; icon: React.ReactNode }[] = [
   {
@@ -89,6 +91,11 @@ const navItems: { name: string; id: NavSection; icon: React.ReactNode }[] = [
     name: "API Keys",
     id: "api-keys",
     icon: <KeyIcon strokeWidth={2} />,
+  },
+  {
+    name: "About & Credits",
+    id: "credits",
+    icon: <AwardIcon strokeWidth={2} />,
   },
   {
     name: "Help",
@@ -504,6 +511,7 @@ const sectionTitles: Record<NavSection, string> = {
   display: "Display Mode",
   remote: "Remote Control",
   "api-keys": "API Keys",
+  credits: "About Lifestone — Credits & Licences",
   help: "Help",
 }
 
@@ -566,7 +574,7 @@ function BibleSection() {
   const activeTranslation = translations.find((t) => t.id === activeId)
   const activeAttribution =
     getTranslationAttribution(activeTranslation?.abbreviation) ??
-    TRANSLATION_ATTRIBUTIONS.NTBT
+    TRANSLATION_ATTRIBUTIONS.KJV
 
   const handleProjectCreditsSlide = (abbreviation: string) => {
     const slide = toTranslationCreditsSlide(abbreviation, activeWorldPack)
@@ -704,9 +712,14 @@ function BibleSection() {
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.625rem] text-muted-foreground">
             <span>Release: {activeAttribution.releaseId}</span>
-            <span>Cut-off Date: {activeAttribution.cutoffDate}</span>
-            <span>Edition: {activeAttribution.edition} (Schema {activeAttribution.schemaVersion})</span>
-            <span>License: v{activeAttribution.licenseVersion}</span>
+            {activeAttribution.cutoffDate && <span>Cut-off Date: {activeAttribution.cutoffDate}</span>}
+            {activeAttribution.edition && (
+              <span>
+                Edition: {activeAttribution.edition}
+                {activeAttribution.schemaVersion ? ` (Schema ${activeAttribution.schemaVersion})` : ""}
+              </span>
+            )}
+            <span>License: {activeAttribution.licenseVersion}</span>
           </div>
         </div>
       )}
@@ -1035,6 +1048,11 @@ function StatusDot({ running }: { running: boolean }) {
   )
 }
 
+function CreditsSection() {
+  const closeSettings = useSettingsDialogStore((s) => s.closeSettings)
+  return <CreditsListContent onProjectSlide={() => closeSettings()} />
+}
+
 const sectionComponents: Record<NavSection, React.FC> = {
   audio: AudioSection,
   speech: SpeechSection,
@@ -1042,6 +1060,7 @@ const sectionComponents: Record<NavSection, React.FC> = {
   display: DisplayModeSection,
   remote: RemoteControlSection,
   "api-keys": ApiKeysSection,
+  credits: CreditsSection,
   help: HelpSection,
 }
 
