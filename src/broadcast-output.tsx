@@ -1,3 +1,4 @@
+import "./styles/scripture-fonts.css"
 import { createRoot } from "react-dom/client"
 import { useRef, useEffect, useCallback, useState } from "react"
 import { invoke, convertFileSrc } from "@tauri-apps/api/core"

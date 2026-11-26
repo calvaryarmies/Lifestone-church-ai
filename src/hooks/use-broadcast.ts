@@ -1,9 +1,27 @@
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useBibleStore } from "@/stores/bible-store"
 import { useWorldStore } from "@/stores/world-store"
+import { useAudioModeStore } from "@/stores/audio-mode-store"
+import { resolveScriptTypography } from "@/lib/scripture-typography"
 import type { VerseRenderData, Verse } from "@/types"
 
 export function toVerseRenderData(verse: Verse, translation: string): VerseRenderData {
+  const worldState = useWorldStore.getState()
+  if (worldState.enabled) {
+    const activePack = worldState.getActiveWorldPack()
+    const typo = resolveScriptTypography({
+      direction: activePack?.textDirection,
+      sampleText: verse.text,
+      preferCharisForLatin: true,
+    })
+    return {
+      reference: `${verse.book_name} ${verse.chapter}:${verse.verse} (${translation})`,
+      segments: [{ verseNumber: verse.verse, text: verse.text }],
+      direction: typo.direction,
+      scriptFontFamily: typo.fontFamily || undefined,
+    }
+  }
+
   return {
     reference: `${verse.book_name} ${verse.chapter}:${verse.verse} (${translation})`,
     segments: [{ verseNumber: verse.verse, text: verse.text }],
@@ -20,6 +38,13 @@ export function deriveLiveVerse({
   translation: string
 }): VerseRenderData | null {
   if (!isLive) return null
+
+  const audioState = useAudioModeStore.getState()
+  if (audioState.enabled) {
+    const audioVerse = audioState.deriveCurrentVerseRenderData()
+    if (audioVerse) return audioVerse
+  }
+
   if (selectedVerse) return toVerseRenderData(selectedVerse, translation)
 
   const worldState = useWorldStore.getState()

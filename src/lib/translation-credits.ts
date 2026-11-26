@@ -64,13 +64,30 @@ export function getTranslationAttribution(
   return TRANSLATION_ATTRIBUTIONS[abbreviation.toUpperCase()] ?? null
 }
 
+export interface AudioBibleCreditSlideInput {
+  abbreviation: string
+  name: string
+  copyrightText: string
+}
+
 /**
  * Minimal credits slide reusing the existing VerseRenderData / live-output / verse-renderer path.
  */
 export function toTranslationCreditsSlide(
   abbreviation: string = "NTBT",
-  worldPack?: WorldPackManifest | null
+  worldPack?: WorldPackManifest | null,
+  audioBible?: AudioBibleCreditSlideInput | null
 ): VerseRenderData {
+  if (audioBible) {
+    return {
+      reference: `${audioBible.name} (${audioBible.abbreviation}) · Audio Mode`,
+      segments: [
+        {
+          text: `${audioBible.copyrightText} — Source: Faith Comes By Hearing / Bible Brain`,
+        },
+      ],
+    }
+  }
   if (worldPack) {
     return {
       reference: `${worldPack.name} (${worldPack.abbreviation}) · v${worldPack.packVersion}`,

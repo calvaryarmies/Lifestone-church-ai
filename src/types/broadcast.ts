@@ -28,6 +28,9 @@ export interface VerseSegment {
 export interface VerseRenderData {
   reference: string
   segments: VerseSegment[]
+  direction?: "ltr" | "rtl"
+  script?: string
+  scriptFontFamily?: string
 }
 
 export interface RenderOptions {

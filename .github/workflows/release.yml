@@ -104,6 +104,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
           GGML_AVX: ${{ matrix.is_lite == 'true' && 'OFF' || 'ON' }}
           GGML_AVX2: ${{ matrix.is_lite == 'true' && 'OFF' || 'ON' }}
           GGML_FMA: ${{ matrix.is_lite == 'true' && 'OFF' || 'ON' }}

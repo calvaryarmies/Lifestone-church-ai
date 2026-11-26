@@ -14,7 +14,8 @@ import {
   getTranslationAttribution,
   toTranslationCreditsSlide,
 } from "@/lib/translation-credits"
-import { useBroadcastStore, useWorldStore } from "@/stores"
+import { useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
+import { BIBLE_BRAIN_SOURCE_CREDIT } from "@/lib/bible-brain-provider"
 import { getCoverageBadgeLabel } from "@/data/world-regions"
 import {
   Select,
@@ -86,6 +87,10 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
 }
 
 function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
+  const audioEnabled = useAudioModeStore((s) => s.enabled)
+  const audioBible = useAudioModeStore((s) => s.selectedBible)
+  const audioCopyright = useAudioModeStore((s) => s.copyright)
+
   const worldEnabled = useWorldStore((s) => s.enabled)
   const activeWorldPackId = useWorldStore((s) => s.activePackId)
   const installedPacks = useWorldStore((s) => s.installedPacks)
@@ -94,6 +99,79 @@ function TranslationInfoPopover({ abbreviation }: { abbreviation?: string }) {
       installedPacks.find((p) => p.abbreviation === abbreviation) ??
       null
     : null
+
+  if (audioEnabled && audioBible) {
+    const copyrightStatement =
+      audioCopyright?.copyrightText || `${audioBible.vname || audioBible.name} (${audioBible.abbreviation})`
+    const handleProjectAudioCredits = () => {
+      const slide = toTranslationCreditsSlide(audioBible.abbreviation, null, {
+        abbreviation: audioBible.abbreviation,
+        name: audioBible.vname || audioBible.name,
+        copyrightText: copyrightStatement,
+      })
+      useBroadcastStore.getState().setLive(true)
+      useBroadcastStore.getState().setLiveVerse(slide)
+    }
+
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="h-7 w-7 shrink-0 text-sky-400 hover:text-sky-300"
+            title="Audio Mode Copyright & Source Info"
+            aria-label="Audio Mode Copyright & Source Info"
+          >
+            <InfoIcon className="size-3.5" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 p-3.5 text-xs space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              {audioBible.vname || audioBible.name} ({audioBible.abbreviation})
+            </span>
+            <span className="shrink-0 rounded border border-sky-500/40 px-1.5 py-0.5 text-[0.625rem] text-sky-300">
+              Audio Mode
+            </span>
+          </div>
+
+          <p className="leading-relaxed text-foreground/90">{copyrightStatement}</p>
+
+          <div className="rounded border border-border/60 bg-muted/20 p-2 text-[0.68rem] text-muted-foreground">
+            <p className="font-medium text-foreground/85">{BIBLE_BRAIN_SOURCE_CREDIT}</p>
+            <p>
+              <a
+                href="https://www.faithcomesbyhearing.com/bible-brain"
+                onClick={(e) => {
+                  e.preventDefault()
+                  void openExternalUrl("https://www.faithcomesbyhearing.com/bible-brain")
+                }}
+                className="text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                https://www.faithcomesbyhearing.com/bible-brain
+              </a>
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between pt-1 border-t border-border/60">
+            <span className="text-[0.625rem] text-muted-foreground">
+              {audioBible.languageName} · {audioBible.direction.toUpperCase()}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[0.625rem]"
+              onClick={handleProjectAudioCredits}
+            >
+              <TvIcon className="mr-1 size-3" />
+              Credits Slide
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+    )
+  }
 
   const attr = getTranslationAttribution(abbreviation) ?? TRANSLATION_ATTRIBUTIONS.NTBT
 

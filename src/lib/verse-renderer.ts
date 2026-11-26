@@ -3,6 +3,7 @@ import type {
   VerseRenderData,
   RenderOptions,
 } from "@/types/broadcast"
+import { resolveScriptTypography } from "@/lib/scripture-typography"
 
 export interface VerseLayoutRect {
   x: number
@@ -19,24 +20,65 @@ export interface VerseLayoutMetrics {
   verseRect: VerseLayoutRect | null
 }
 
+function splitLongTokenByWidth(
+  ctx: CanvasRenderingContext2D,
+  token: string,
+  maxWidth: number
+): string[] {
+  if (maxWidth <= 0 || ctx.measureText(token).width <= maxWidth) {
+    return [token]
+  }
+  const segmenter =
+    typeof Intl !== "undefined" && "Segmenter" in Intl
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null
+  const units = segmenter
+    ? Array.from(segmenter.segment(token), (s) => s.segment)
+    : Array.from(token)
+
+  const chunks: string[] = []
+  let cur = ""
+  for (const unit of units) {
+    const candidate = cur + unit
+    if (cur && ctx.measureText(candidate).width > maxWidth) {
+      chunks.push(cur)
+      cur = unit
+    } else {
+      cur = candidate
+    }
+  }
+  if (cur) chunks.push(cur)
+  return chunks
+}
+
 export function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number
 ): string[] {
-  const words = text.split(" ")
+  // Split on ASCII whitespace or zero-width spaces (used in Khmer / SE Asian scripts)
+  const rawTokens = text.split(/(\s+|\u200B+)/).filter((t) => t.length > 0)
   const lines: string[] = []
   let currentLine = ""
 
-  for (const word of words) {
-    const testLine = currentLine ? `${currentLine} ${word}` : word
-    const metrics = ctx.measureText(testLine)
+  for (const raw of rawTokens) {
+    if (/^\s+$/.test(raw) || /^\u200B+$/.test(raw)) {
+      continue
+    }
+    const hasZeroWidthBefore = text.includes("\u200B")
+    const joiner = hasZeroWidthBefore && !text.includes(" ") ? "" : " "
+    const subTokens = splitLongTokenByWidth(ctx, raw, maxWidth)
 
-    if (metrics.width > maxWidth && currentLine) {
-      lines.push(currentLine)
-      currentLine = word
-    } else {
-      currentLine = testLine
+    for (const word of subTokens) {
+      const testLine = currentLine ? `${currentLine}${joiner}${word}` : word
+      const metrics = ctx.measureText(testLine)
+
+      if (metrics.width > maxWidth && currentLine) {
+        lines.push(currentLine)
+        currentLine = word
+      } else {
+        currentLine = testLine
+      }
     }
   }
 
@@ -357,32 +399,77 @@ function drawBackground(
   }
 }
 
+function buildCanvasFontStack(
+  weight: number,
+  sizePx: number,
+  themeFamily: string,
+  scriptFamily: string | undefined,
+  fallbackGeneric: "serif" | "sans-serif"
+): string {
+  const families: string[] = []
+  if (scriptFamily && scriptFamily.trim()) {
+    families.push(`"${scriptFamily.trim()}"`)
+  }
+  if (themeFamily && themeFamily.trim() && themeFamily.trim() !== scriptFamily?.trim()) {
+    families.push(`"${themeFamily.trim()}"`)
+  }
+  // Ensure complex scripts always have bundled OFL fallbacks on canvas
+  families.push(
+    '"Charis SIL"',
+    '"Scheherazade New"',
+    '"Noto Sans Ethiopic"',
+    '"Noto Sans Devanagari"',
+    '"Noto Sans Khmer"',
+    fallbackGeneric
+  )
+  return `${weight} ${sizePx}px ${families.join(", ")}`
+}
+
 function drawReference(
   ctx: CanvasRenderingContext2D,
   theme: BroadcastTheme,
   text: string,
   textRectX: number,
   textRectWidth: number,
-  y: number
+  y: number,
+  verse?: VerseRenderData
 ): number {
   const ref = theme.reference
-  const transformed = applyTextTransform(
-    ref.uppercase ? text.toUpperCase() : text,
-    resolveTextTransform(ref.textTransform)
-  )
-  const refAlign = resolveHorizontalAlign(
+  const typo = resolveScriptTypography({
+    script: verse?.script,
+    direction: verse?.direction,
+    sampleText: text,
+  })
+  const isRtl = (verse?.direction ?? typo.direction) === "rtl"
+  const transformed = typo.allowCaseTransform
+    ? applyTextTransform(
+        ref.uppercase ? text.toUpperCase() : text,
+        resolveTextTransform(ref.textTransform)
+      )
+    : text
+  let refAlign = resolveHorizontalAlign(
     ref.horizontalAlign,
     theme.layout.textAlign,
     false
   )
+  if (isRtl && refAlign === "left") {
+    refAlign = "right"
+  }
   const refDecoration = resolveTextDecoration(ref.textDecoration)
 
   ctx.save()
-  ctx.font = `${ref.fontWeight} ${ref.fontSize}px "${ref.fontFamily}", sans-serif`
+  ctx.direction = isRtl ? "rtl" : "ltr"
+  ctx.font = buildCanvasFontStack(
+    ref.fontWeight,
+    ref.fontSize,
+    ref.fontFamily,
+    verse?.scriptFontFamily || typo.fontFamily || undefined,
+    "sans-serif"
+  )
   ctx.fillStyle = ref.color
   ctx.textBaseline = "top"
 
-  if (ref.letterSpacing > 0) {
+  if (ref.letterSpacing > 0 && !typo.disableLetterSpacing) {
     try {
       ctx.letterSpacing = `${ref.letterSpacing}px`
     } catch {
@@ -390,7 +477,7 @@ function drawReference(
     }
   }
 
-  const canvasAlign = refAlign === "justify" ? "left" : refAlign
+  const canvasAlign = refAlign === "justify" ? (isRtl ? "right" : "left") : refAlign
   ctx.textAlign = canvasAlign
   const x = alignX(canvasAlign, textRectX, textRectWidth)
   ctx.fillText(transformed, x, y)
@@ -425,22 +512,40 @@ function drawVerseText(
 ): number {
   const vt = theme.verseText
   const vn = theme.verseNumbers
-  const verseAlign = resolveHorizontalAlign(
+  const combinedSample = verse.segments.map((s) => s.text).join(" ")
+  const typo = resolveScriptTypography({
+    script: verse.script,
+    direction: verse.direction,
+    sampleText: combinedSample,
+  })
+  const isRtl = (verse.direction ?? typo.direction) === "rtl"
+  let verseAlign = resolveHorizontalAlign(
     vt.horizontalAlign,
     theme.layout.textAlign,
-    true
+    !isRtl
   )
+  if (isRtl && (verseAlign === "left" || verseAlign === "justify")) {
+    verseAlign = "right"
+  }
   const verseDecoration = resolveTextDecoration(vt.textDecoration)
   const actualFontSize = scaledFontSize ?? vt.fontSize
   const lineHeightPx = actualFontSize * vt.lineHeight
+  const effectiveScriptFamily = verse.scriptFontFamily || typo.fontFamily || undefined
 
   ctx.save()
-  ctx.font = `${vt.fontWeight} ${actualFontSize}px "${vt.fontFamily}", serif`
+  ctx.direction = isRtl ? "rtl" : "ltr"
+  ctx.font = buildCanvasFontStack(
+    vt.fontWeight,
+    actualFontSize,
+    vt.fontFamily,
+    effectiveScriptFamily,
+    "serif"
+  )
   ctx.fillStyle = vt.color
   ctx.textBaseline = "top"
   ctx.textAlign = verseAlign === "justify" ? "left" : verseAlign
 
-  if (vt.letterSpacing > 0) {
+  if (vt.letterSpacing > 0 && !typo.disableLetterSpacing) {
     try {
       ctx.letterSpacing = `${vt.letterSpacing}px`
     } catch {
@@ -456,10 +561,12 @@ function drawVerseText(
     }
     fullText += segment.text + " "
   }
-  fullText = applyTextTransform(
-    fullText.trim(),
-    resolveTextTransform(vt.textTransform)
-  )
+  fullText = typo.allowCaseTransform
+    ? applyTextTransform(
+        fullText.trim(),
+        resolveTextTransform(vt.textTransform)
+      )
+    : fullText.trim()
 
   const wrappedLines = wrapText(ctx, fullText, textRectWidth)
 
@@ -702,15 +809,29 @@ function measureVerseHeight(
 ): { height: number; maxLineWidth: number } {
   const vt = theme.verseText
   const vn = theme.verseNumbers
+  const combinedSample = verse.segments.map((s) => s.text).join(" ")
+  const typo = resolveScriptTypography({
+    script: verse.script,
+    direction: verse.direction,
+    sampleText: combinedSample,
+  })
+  const isRtl = (verse.direction ?? typo.direction) === "rtl"
   const verseAlign = resolveHorizontalAlign(
     vt.horizontalAlign,
     theme.layout.textAlign,
-    true
+    !isRtl
   )
   const lineHeightPx = vt.fontSize * vt.lineHeight
   ctx.save()
-  ctx.font = `${vt.fontWeight} ${vt.fontSize}px "${vt.fontFamily}", serif`
-  if (vt.letterSpacing > 0) {
+  ctx.direction = isRtl ? "rtl" : "ltr"
+  ctx.font = buildCanvasFontStack(
+    vt.fontWeight,
+    vt.fontSize,
+    vt.fontFamily,
+    verse.scriptFontFamily || typo.fontFamily || undefined,
+    "serif"
+  )
+  if (vt.letterSpacing > 0 && !typo.disableLetterSpacing) {
     try {
       ctx.letterSpacing = `${vt.letterSpacing}px`
     } catch {
@@ -723,10 +844,12 @@ function measureVerseHeight(
       fullText += `${segment.verseNumber} `
     fullText += `${segment.text} `
   }
-  const transformed = applyTextTransform(
-    fullText.trim(),
-    resolveTextTransform(vt.textTransform)
-  )
+  const transformed = typo.allowCaseTransform
+    ? applyTextTransform(
+        fullText.trim(),
+        resolveTextTransform(vt.textTransform)
+      )
+    : fullText.trim()
   const lines = wrapText(ctx, transformed, textRectWidth)
   let maxLineWidth = 0
   for (const [index, line] of lines.entries()) {
@@ -1038,7 +1161,8 @@ function renderVerseImpl(
       verse.reference,
       metrics.textRect.x,
       metrics.textRect.width,
-      referenceRect.y
+      referenceRect.y,
+      verse
     )
   }
 

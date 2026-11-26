@@ -42,7 +42,8 @@ import {
   GraduationCapIcon,
   BrainCircuitIcon,
 } from "lucide-react"
-import { useSettingsStore, useBroadcastStore, useWorldStore } from "@/stores"
+import { useSettingsStore, useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
+import { resolveBuildTimeBibleBrainKey } from "@/lib/bible-brain-provider"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useSettingsDialogStore } from "@/lib/settings-dialog"
 import { openExternalUrl } from "@/lib/open-external"
@@ -462,7 +463,21 @@ function DisplayModeSection() {
 /* -------------------------------------------------------------------------- */
 
 function ApiKeysSection() {
-  const { deepgramApiKey, sttProvider } = useSettingsStore()
+  const { deepgramApiKey, sttProvider, bibleBrainApiKey, setBibleBrainApiKey } =
+    useSettingsStore()
+  const [bbInput, setBbInput] = useState(bibleBrainApiKey ?? "")
+  const [bbSaved, setBbSaved] = useState(false)
+  const buildTimeKeyPresent = Boolean(resolveBuildTimeBibleBrainKey())
+
+  const handleSaveBibleBrainKey = () => {
+    const trimmed = bbInput.trim() || null
+    setBibleBrainApiKey(trimmed)
+    setBbSaved(true)
+    setTimeout(() => setBbSaved(false), 2000)
+    if (useAudioModeStore.getState().enabled) {
+      void useAudioModeStore.getState().loadLanguages()
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -487,6 +502,54 @@ function ApiKeysSection() {
             ? "Not required when using local Whisper. "
             : "Required for cloud transcription. "}
           Configure in the Speech Recognition section.
+        </p>
+      </div>
+
+      {/* Optional Bible Brain API Key override for Audio Mode */}
+      <div className="flex flex-col gap-2 border-t border-border pt-4">
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Bible Brain API Key (Audio Mode)
+          </label>
+          {bibleBrainApiKey ? (
+            <Badge variant="outline" className="border-sky-500/40 text-[0.5rem] text-sky-300">
+              Override active
+            </Badge>
+          ) : buildTimeKeyPresent ? (
+            <Badge variant="outline" className="border-emerald-500/40 text-[0.5rem] text-emerald-300">
+              Build key active
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-[0.5rem] text-muted-foreground">
+              Not configured
+            </Badge>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Input
+            type="password"
+            placeholder={
+              buildTimeKeyPresent
+                ? "Optional override key (leave blank to use bundled key)..."
+                : "Enter Faith Comes By Hearing / Bible Brain v4 key..."
+            }
+            value={bbInput}
+            onChange={(e) => setBbInput(e.target.value)}
+            className="flex-1 text-xs"
+          />
+          <Button size="sm" onClick={handleSaveBibleBrainKey}>
+            {bbSaved ? (
+              <>
+                <CheckIcon className="size-3" />
+                Saved
+              </>
+            ) : (
+              "Save"
+            )}
+          </Button>
+        </div>
+        <p className="text-[0.625rem] text-muted-foreground">
+          Used only when optional Audio Mode is turned ON. Reads <code className="rounded bg-muted px-1">BIBLE_BRAIN_API_KEY</code> at build time, with this field as an optional local override.
         </p>
       </div>
     </div>

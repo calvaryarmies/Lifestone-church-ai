@@ -1,0 +1,460 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  BibleBrainProvider,
+  findActiveVerseIndexAtTime,
+  isMainMp3DaFileset,
+} from "./bible-brain-provider"
+import {
+  resetDefaultAudioScriptureProvider,
+  setAudioScriptureProvider,
+  useAudioModeStore,
+} from "@/stores/audio-mode-store"
+import { useBroadcastStore } from "@/stores/broadcast-store"
+import { useWorldStore } from "@/stores/world-store"
+import { deriveLiveVerse, toVerseRenderData } from "@/hooks/use-broadcast"
+
+vi.mock("@tauri-apps/plugin-store", () => ({
+  load: vi.fn().mockRejectedValue(new Error("no tauri runtime in unit test")),
+}))
+
+vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn().mockResolvedValue(undefined),
+  emitTo: vi.fn().mockResolvedValue(undefined),
+  listen: vi.fn().mockResolvedValue(() => {}),
+}))
+
+function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...(headers ?? {}),
+    },
+  })
+}
+
+describe("Audio Mode — BibleBrainProvider & Store", () => {
+  beforeEach(() => {
+    resetDefaultAudioScriptureProvider()
+    useBroadcastStore.setState({ isLive: false, liveVerse: null })
+    useWorldStore.setState({ enabled: false })
+    useAudioModeStore.setState({
+      enabled: false,
+      isConsoleOpen: false,
+      hasAcknowledgedDataWarning: false,
+      pendingPlayConfirmation: false,
+      languages: [],
+      languageSearch: "",
+      selectedLanguageCode: null,
+      bibles: [],
+      selectedBible: null,
+      copyright: null,
+      selectedBookId: null,
+      selectedChapter: 1,
+      chapterBundle: null,
+      activeVerseIndex: 0,
+      lastProjectedVerse: null,
+      isPlaying: false,
+      currentTimeSec: 0,
+      durationSec: 0,
+      isOfflineDrop: false,
+      errorMessage: null,
+    })
+  })
+
+  it("handles no-key state cleanly with zero network requests and leaves Default/World Mode untouched", async () => {
+    const fetchSpy = vi.fn()
+    const provider = new BibleBrainProvider({
+      getApiKey: () => "",
+      fetchFn: fetchSpy as unknown as typeof fetch,
+    })
+    setAudioScriptureProvider(provider)
+
+    expect(useAudioModeStore.getState().isProviderConfigured()).toBe(false)
+
+    // Turning Audio Mode ON without a key shows clear not-configured state and makes 0 fetch calls
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    expect(useAudioModeStore.getState().enabled).toBe(true)
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Turning Audio Mode OFF keeps Default & World Mode untouched with 0 fetch calls
+    await useAudioModeStore.getState().toggleAudioMode(false)
+    const defaultVerse = toVerseRenderData(
+      {
+        id: 1,
+        translation_id: 1,
+        book_number: 43,
+        book_name: "John",
+        book_abbreviation: "Jhn",
+        chapter: 3,
+        verse: 16,
+        text: "For God so loved the world...",
+      },
+      "KJV"
+    )
+    expect(defaultVerse).toEqual({
+      reference: "John 3:16 (KJV)",
+      segments: [{ verseNumber: 16, text: "For God so loved the world..." }],
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("filters languages and pairs Text+Audio strictly within the same Bible version, identifying DA timed & /download/list filesets", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const u = new URL(String(input))
+      if (u.pathname.endsWith("/languages")) {
+        return jsonResponse({
+          data: [
+            { iso: "amh", name: "Amharic", autonym: "አማርኛ", bibles: 3 },
+            { iso: "arb", name: "Arabic, Standard", autonym: "العربية", bibles: 4 },
+            { iso: "khm", name: "Khmer", autonym: "ខ្មែរ", bibles: 2 },
+          ],
+          meta: { pagination: { total_pages: 1 } },
+        })
+      }
+      if (u.pathname.endsWith("/download/list")) {
+        return jsonResponse({
+          data: [{ id: "ARBVDPN2DA" }, { id: "ARBVDPN_ET" }],
+          meta: { pagination: { total_pages: 1 } },
+        })
+      }
+      if (u.pathname.endsWith("/timestamps")) {
+        return jsonResponse([{ fileset_id: "ARBVDPN2DA" }])
+      }
+      if (u.pathname.endsWith("/bibles")) {
+        expect(u.searchParams.get("language_code")).toBe("arb")
+        return jsonResponse({
+          data: [
+            {
+              // Same version has BOTH text_plain AND main MP3 DA audio (plus compressed SA stream)
+              abbr: "ARBVDP",
+              name: "Arabic Van Dyck",
+              vname: "الكتاب المقدس فان دايك",
+              iso: "arb",
+              language: "Arabic",
+              alphabet: { script: "Arab", direction: "rtl" },
+              filesets: {
+                "dbp-prod": [
+                  { id: "ARBVDPN_ET", type: "text_plain", size: "NT" },
+                  { id: "ARBVDPN2SA", type: "audio_stream", size: "NT", codec: "opus" },
+                  { id: "ARBVDPN2DA", type: "audio_drama", size: "NT", codec: "mp3" },
+                ],
+              },
+            },
+            {
+              // Audio-only Bible (must NOT pair with ARBVDP's text!)
+              abbr: "ARBAUD",
+              name: "Arabic Spoken Audio Only",
+              iso: "arb",
+              alphabet: { script: "Arab", direction: "rtl" },
+              filesets: {
+                "dbp-prod": [{ id: "ARBAUDN1DA", type: "audio", size: "NT", codec: "mp3" }],
+              },
+            },
+            {
+              // Text-only Bible (must NOT pair with ARBAUD's audio!)
+              abbr: "ARBTXT",
+              name: "Arabic Text Only Edition",
+              iso: "arb",
+              alphabet: { script: "Arab", direction: "rtl" },
+              filesets: {
+                "dbp-prod": [{ id: "ARBTXTN_ET", type: "text_plain", size: "NT" }],
+              },
+            },
+          ],
+          meta: { pagination: { total_pages: 1 } },
+        })
+      }
+      throw new Error(`Unexpected URL: ${u}`)
+    })
+
+    const provider = new BibleBrainProvider({
+      getApiKey: () => "test-key",
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    const filteredLangs = await provider.listLanguages("አማርኛ")
+    expect(filteredLangs).toHaveLength(1)
+    expect(filteredLangs[0]?.code).toBe("amh")
+
+    const bibles = await provider.listBiblesByLanguage("arb")
+    expect(bibles).toHaveLength(3)
+
+    const vanDyck = bibles.find((b) => b.id === "ARBVDP")!
+    expect(vanDyck.capabilities).toEqual({
+      hasText: true,
+      hasAudio: true,
+      hasTextAndAudio: true,
+      hasTimestamps: true,
+      isDownloadable: true,
+    })
+    expect(vanDyck.direction).toBe("rtl")
+    expect(vanDyck.script).toBe("Arab")
+    // Main MP3 DA fileset is ranked ahead of compressed SA stream so timestamps work
+    expect(vanDyck.audioFilesets[0]?.id).toBe("ARBVDPN2DA")
+    expect(isMainMp3DaFileset(vanDyck.audioFilesets[0]!)).toBe(true)
+
+    const audioOnly = bibles.find((b) => b.id === "ARBAUD")!
+    expect(audioOnly.capabilities.hasTextAndAudio).toBe(false)
+    expect(audioOnly.capabilities.hasAudio).toBe(true)
+    expect(audioOnly.capabilities.hasText).toBe(false)
+    expect(audioOnly.capabilities.isDownloadable).toBe(false)
+
+    const textOnly = bibles.find((b) => b.id === "ARBTXT")!
+    expect(textOnly.capabilities.hasTextAndAudio).toBe(false)
+    expect(textOnly.capabilities.hasText).toBe(true)
+    expect(textOnly.capabilities.hasAudio).toBe(false)
+  })
+
+  it("parses timestamps, drives custom verse numbering auto-advance, and auto-continues to next chapter", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const u = new URL(String(input))
+      const p = u.pathname
+      if (p.endsWith("/download/list")) return jsonResponse({ data: [] })
+      if (p.endsWith("/timestamps")) return jsonResponse([{ fileset_id: "ENGESVN2DA" }])
+      if (p.endsWith("/bibles/ENGESV")) {
+        return jsonResponse({
+          data: {
+            abbr: "ENGESV",
+            name: "English Standard",
+            iso: "eng",
+            alphabet: { script: "Latn", direction: "ltr" },
+            filesets: {
+              "dbp-prod": [
+                { id: "ENGESVN_ET", type: "text_plain", size: "NT" },
+                { id: "ENGESVN2DA", type: "audio_drama", size: "NT", codec: "mp3" },
+              ],
+            },
+            books: [
+              { book_id: "JHN", name: "John", chapters: [1, 2], testament: "NT" },
+            ],
+          },
+        })
+      }
+      if (p.endsWith("/copyright")) {
+        return jsonResponse({
+          data: [
+            {
+              copyright: {
+                copyright_holder: "Crossway",
+                copyright_statement: "© 2001 Crossway Bibles",
+              },
+            },
+          ],
+        })
+      }
+      if (p.endsWith("/timestamps/ENGESVN2DA/JHN/1")) {
+        return jsonResponse({
+          data: [
+            { verse_start: 0, timestamp: 0 },
+            { verse_start: 1, verse_start_alt: "1-2", timestamp: 2.5 },
+            { verse_start: 3, verse_start_alt: "3", timestamp: 9.2 },
+          ],
+        })
+      }
+      if (p.endsWith("/timestamps/ENGESVN2DA/JHN/2")) {
+        return jsonResponse({
+          data: [{ verse_start: 1, timestamp: 1.0 }],
+        })
+      }
+      if (p.endsWith("/bibles/filesets/ENGESVN_ET/JHN/1")) {
+        // Notice combined verse "1-2" + verse "3" to prove non-assumed numbering works
+        return jsonResponse({
+          data: [
+            { verse_start: 1, verse_end: 2, verse_start_alt: "1-2", verse_text: "In the beginning was the Word, and He was with God." },
+            { verse_start: 3, verse_start_alt: "3", verse_text: "All things were made through Him." },
+          ],
+        })
+      }
+      if (p.endsWith("/bibles/filesets/ENGESVN2DA/JHN/1")) {
+        return jsonResponse({
+          data: [{ path: "https://cdn.example.com/JHN_1.mp3", duration: 120 }],
+        })
+      }
+      if (p.endsWith("/bibles/filesets/ENGESVN_ET/JHN/2")) {
+        return jsonResponse({
+          data: [
+            { verse_start: 1, verse_text: "On the third day there was a wedding at Cana." },
+          ],
+        })
+      }
+      if (p.endsWith("/bibles/filesets/ENGESVN2DA/JHN/2")) {
+        return jsonResponse({
+          data: [{ path: "https://cdn.example.com/JHN_2.mp3", duration: 95 }],
+        })
+      }
+      throw new Error(`Unhandled path: ${p}`)
+    })
+
+    const provider = new BibleBrainProvider({
+      getApiKey: () => "test-key",
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+    setAudioScriptureProvider(provider)
+
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    await useAudioModeStore.getState().selectBible("ENGESV")
+
+    // Rule 8: Never auto-start audio on selection
+    expect(useAudioModeStore.getState().isPlaying).toBe(false)
+    // First play requires one-time data warning confirmation
+    useAudioModeStore.getState().requestPlay()
+    expect(useAudioModeStore.getState().pendingPlayConfirmation).toBe(true)
+    expect(useAudioModeStore.getState().isPlaying).toBe(false)
+
+    await useAudioModeStore.getState().confirmDataWarningAndPlay()
+    expect(useAudioModeStore.getState().isPlaying).toBe(true)
+
+    useBroadcastStore.getState().setLive(true)
+    useAudioModeStore.getState().onAudioTimeUpdate(3.0, 120)
+    expect(useAudioModeStore.getState().activeVerseIndex).toBe(0)
+    expect(
+      deriveLiveVerse({ isLive: true, selectedVerse: null, translation: "KJV" })?.reference
+    ).toBe("John 1:1-2 (ENGESV)")
+
+    // Auto-advance when playback crosses 9.2s timestamp
+    useAudioModeStore.getState().onAudioTimeUpdate(9.5, 120)
+    expect(useAudioModeStore.getState().activeVerseIndex).toBe(1)
+    expect(useBroadcastStore.getState().liveVerse?.reference).toBe("John 1:3 (ENGESV)")
+    expect(useBroadcastStore.getState().liveVerse?.segments[0]?.text).toBe(
+      "All things were made through Him."
+    )
+
+    // Auto-continue into Chapter 2 when Chapter 1 ends
+    await useAudioModeStore.getState().onChapterEnded()
+    expect(useAudioModeStore.getState().selectedChapter).toBe(2)
+    expect(useAudioModeStore.getState().isPlaying).toBe(true)
+    expect(useAudioModeStore.getState().chapterBundle?.verses[0]?.text).toContain("Cana")
+
+    // Stream-only storage rule: turning Audio Mode OFF clears non-downloadable chapter buffer
+    expect(useAudioModeStore.getState().chapterBundle?.canPersistOffline).toBe(false)
+    await useAudioModeStore.getState().toggleAudioMode(false)
+    expect(useAudioModeStore.getState().chapterBundle).toBeNull()
+  })
+
+  it("backs off exponentially on HTTP 429 and honors Retry-After headers", async () => {
+    const sleeps: number[] = []
+    let calls = 0
+    const fetchMock = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) {
+        return jsonResponse({ error: "rate limited" }, 429, { "Retry-After": "2" })
+      }
+      if (calls === 2) {
+        return jsonResponse({ error: "rate limited" }, 429)
+      }
+      return jsonResponse({
+        data: [{ iso: "hin", name: "Hindi", autonym: "हिन्दी", bibles: 2 }],
+        meta: { pagination: { total_pages: 1 } },
+      })
+    })
+
+    const provider = new BibleBrainProvider({
+      getApiKey: () => "test-key",
+      fetchFn: fetchMock as unknown as typeof fetch,
+      sleepFn: async (ms) => {
+        sleeps.push(ms)
+      },
+      baseBackoffMs: 500,
+    })
+
+    const langs = await provider.listLanguages()
+    expect(calls).toBe(3)
+    expect(sleeps).toEqual([2000, 1000])
+    expect(langs[0]?.code).toBe("hin")
+  })
+
+  it("handles mid-service network drop gracefully by keeping current verse on screen, stopping audio quietly, and recovering on reconnect", async () => {
+    let networkDown = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (networkDown) {
+        throw new TypeError("Failed to fetch")
+      }
+      const p = new URL(String(input)).pathname
+      if (p.endsWith("/download/list")) return jsonResponse({ data: [] })
+      if (p.endsWith("/timestamps")) return jsonResponse([])
+      if (p.endsWith("/bibles/HINDI1")) {
+        return jsonResponse({
+          data: {
+            abbr: "HINDI1",
+            name: "Hindi Contemporary",
+            iso: "hin",
+            alphabet: { script: "Deva", direction: "ltr" },
+            filesets: {
+              "dbp-prod": [
+                { id: "HIN_ET", type: "text_plain", size: "NT" },
+                { id: "HIN_DA", type: "audio", size: "NT", codec: "mp3" },
+              ],
+            },
+            books: [{ book_id: "MAT", name: "मत्ती", chapters: [1, 2], testament: "NT" }],
+          },
+        })
+      }
+      if (p.endsWith("/copyright")) return jsonResponse({ data: [] })
+      if (p.endsWith("/HIN_ET/MAT/1")) {
+        return jsonResponse({
+          data: [{ verse_start: 1, verse_text: "यीशु मसीह की वंशावली" }],
+        })
+      }
+      if (p.endsWith("/HIN_DA/MAT/1")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/MAT_1.mp3" }] })
+      }
+      if (p.endsWith("/HIN_ET/MAT/2")) {
+        return jsonResponse({
+          data: [{ verse_start: 1, verse_text: "हेरोदेस राजा के दिनों में" }],
+        })
+      }
+      if (p.endsWith("/HIN_DA/MAT/2")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/MAT_2.mp3" }] })
+      }
+      return jsonResponse({ data: [] })
+    })
+
+    const provider = new BibleBrainProvider({
+      getApiKey: () => "test-key",
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+    setAudioScriptureProvider(provider)
+
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    await useAudioModeStore.getState().selectBible("HINDI1")
+    await useAudioModeStore.getState().confirmDataWarningAndPlay()
+    expect(useAudioModeStore.getState().isPlaying).toBe(true)
+
+    // Simulate network drop mid-service while advancing to chapter 2
+    networkDown = true
+    await useAudioModeStore.getState().loadChapter("MAT", 2, { autoPlay: true })
+
+    const droppedState = useAudioModeStore.getState()
+    expect(droppedState.isPlaying).toBe(false)
+    expect(droppedState.isOfflineDrop).toBe(true)
+    // Current text stays safely on screen (never blank!)
+    expect(droppedState.deriveCurrentVerseRenderData()?.segments[0]?.text).toBe(
+      "यीशु मसीह की वंशावली"
+    )
+
+    // Connection returns -> retry loads MAT 2 cleanly
+    networkDown = false
+    await useAudioModeStore.getState().retryAfterReconnect()
+    expect(useAudioModeStore.getState().isOfflineDrop).toBe(false)
+    expect(useAudioModeStore.getState().chapterBundle?.verses[0]?.text).toBe(
+      "हेरोदेस राजा के दिनों में"
+    )
+  })
+
+  it("findActiveVerseIndexAtTime resolves exact and combined verse labels accurately", () => {
+    const verses = [
+      { verseStart: 1, verseLabel: "1", text: "Verse one" },
+      { verseStart: 2, verseEnd: 3, verseLabel: "2-3", text: "Combined two and three" },
+      { verseStart: 4, verseLabel: "4", text: "Verse four" },
+    ]
+    const timestamps = [
+      { verseStart: 1, verseLabel: "1", timestampSec: 0.5 },
+      { verseStart: 2, verseLabel: "2", timestampSec: 4.0 },
+      { verseStart: 4, verseLabel: "4", timestampSec: 11.2 },
+    ]
+    expect(findActiveVerseIndexAtTime(verses, timestamps, 0.0)).toBe(0)
+    expect(findActiveVerseIndexAtTime(verses, timestamps, 5.5)).toBe(1)
+    expect(findActiveVerseIndexAtTime(verses, timestamps, 12.0)).toBe(2)
+  })
+})

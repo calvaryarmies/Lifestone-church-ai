@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { SettingsDialog } from "@/components/settings-dialog"
 import { WorldModePicker } from "@/components/world-mode-picker"
+import { AudioModeConsole, AudioModeHeaderControl } from "@/components/audio-mode-console"
 import { HymnConsole } from "@/components/hymn-console"
 import { UpdateDialog } from "@/components/update-dialog"
 import { FeedbackDialog } from "@/components/feedback-dialog"
@@ -245,6 +246,9 @@ export function TransportBar() {
 
           {/* Optional World Mode toggle (OFF = unchanged default Lifestone) */}
           <WorldModeToggleButton />
+
+          {/* Optional Online Audio Mode control (OFF = zero network calls) */}
+          <AudioModeHeaderControl />
 
           {/* Hardware GPU / CPU Status Badge */}
           <button
@@ -471,6 +475,7 @@ export function TransportBar() {
           <FeedbackDialog screenCount={hdmiState.monitors.length || 1} />
           <SettingsDialog />
           <WorldModePicker />
+          <AudioModeConsole />
           <HymnConsole />
         </div>
       </div>

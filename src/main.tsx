@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import { invoke } from "@tauri-apps/api/core"
 
 import "./index.css"
+import "./styles/scripture-fonts.css"
 import App from "./App.tsx"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { TooltipProvider } from "@/components/ui/tooltip.tsx"
