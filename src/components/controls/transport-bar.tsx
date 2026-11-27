@@ -173,21 +173,36 @@ export function TransportBar() {
 
   const hdmiState = useHdmiMonitor()
 
-  // Notify user whenever an HDMI cable is plugged in
+  // Notify user whenever an HDMI cable is plugged in (Extended OR Windows Duplicate mode)
   useEffect(() => {
     if (hdmiState.hdmiDetected) {
-      toast("🔌 HDMI Cable Connected!", {
-        description: `${hdmiState.monitors.length} display(s) detected. Accept connection to select your projector screen.`,
-        action: {
-          label: "Accept HDMI",
-          onClick: () => {
-            setBannerVisible(true)
+      if (hdmiState.isDuplicateMode) {
+        toast("🔌 HDMI Cable Connected (Mirror Mode Detected)!", {
+          description:
+            "Windows defaulted your HDMI cable to 'Duplicate' mode (mirroring your whole screen). Click to switch to Extend mode for clean projection!",
+          action: {
+            label: "Extend & Project",
+            onClick: () => {
+              setBannerVisible(true)
+              void hdmiState.switchToExtendMode()
+            },
           },
-        },
-        duration: 8000,
-      })
+          duration: 10000,
+        })
+      } else {
+        toast("🔌 HDMI Cable Connected!", {
+          description: `${hdmiState.monitors.length} display(s) detected. Accept connection to select your projector screen.`,
+          action: {
+            label: "Accept HDMI",
+            onClick: () => {
+              setBannerVisible(true)
+            },
+          },
+          duration: 8000,
+        })
+      }
     }
-  }, [hdmiState.hdmiDetected, hdmiState.monitors.length])
+  }, [hdmiState.hdmiDetected, hdmiState.isDuplicateMode, hdmiState.monitors.length, hdmiState.switchToExtendMode])
 
   // Show banner whenever HDMI is detected, projector is active, or user toggles banner
   const showBanner = hdmiState.hdmiDetected || projectorOpen || bannerVisible

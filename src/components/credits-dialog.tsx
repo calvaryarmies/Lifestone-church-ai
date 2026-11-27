@@ -174,7 +174,7 @@ export function CreditsDialog() {
 
   return (
     <Dialog open={isOpen} onOpenChange={setOpen}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="w-[90vw] max-h-[85vh] sm:max-w-3xl p-5 sm:p-6">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <div className="flex size-9 items-center justify-center rounded-lg bg-primary/15 text-primary">

@@ -289,7 +289,7 @@ export function AudioModeConsole() {
       open={isOpen}
       onOpenChange={(open) => useAudioModeStore.getState().setConsoleOpen(open)}
     >
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="w-[92vw] max-h-[85vh] overflow-y-auto custom-scroll sm:max-w-5xl p-5 sm:p-6">
         <DialogHeader>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">

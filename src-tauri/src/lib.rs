@@ -121,6 +121,8 @@ pub fn run() {
             commands::stt::start_transcription,
             commands::stt::stop_transcription,
             commands::broadcast::list_monitors,
+            commands::broadcast::get_hdmi_display_diagnostics,
+            commands::broadcast::set_windows_display_extend_mode,
             commands::broadcast::ensure_broadcast_window,
             commands::broadcast::open_broadcast_window,
             commands::broadcast::close_broadcast_window,

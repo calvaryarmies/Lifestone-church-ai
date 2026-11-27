@@ -131,7 +131,6 @@ export function WorldModePicker() {
     )
   }, [allCountries, countrySearch])
 
-  // Discover languages from installed packs, catalog entries, and country suggestions
   const languageChoices = useMemo(() => {
     const map = new Map<
       string,
@@ -180,7 +179,6 @@ export function WorldModePicker() {
       )
     }
 
-    // Prioritize selected language, country suggestions, installed packs, then native name
     const suggestedOrder = selectedCountryMeta?.suggestedLanguages ?? []
     list.sort((a, b) => {
       if (language && a.code === language.toLowerCase()) return -1
@@ -229,7 +227,6 @@ export function WorldModePicker() {
       return
     }
     const meta = allCountries.find((c) => c.code === code)
-    // Country is a shortcut that suggests languages — never forces one if user already picked another
     const currentLang = useWorldStore.getState().language
     const suggested =
       currentLang && meta?.suggestedLanguages.includes(currentLang)
@@ -296,19 +293,20 @@ export function WorldModePicker() {
       open={isOpen}
       onOpenChange={(open) => useWorldStore.getState().setPickerOpen(open)}
     >
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
-                <GlobeIcon className="size-4.5" />
+      <DialogContent className="flex max-h-[84vh] w-[90vw] flex-col gap-4 overflow-hidden p-5 sm:max-w-5xl sm:p-6">
+        {/* Top Bar: Title + Step Pills + Return to Normal */}
+        <DialogHeader className="shrink-0 space-y-3 border-b border-border/60 pb-3.5 pr-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+                <GlobeIcon className="size-5" />
               </div>
               <div>
-                <DialogTitle className="text-base font-semibold">
-                  World Mode — Languages &amp; Offline Packs
+                <DialogTitle className="text-base font-semibold tracking-tight sm:text-lg">
+                  World Mode — Regional Languages &amp; Offline Bible Packs
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  Choose a language first (or tap a country as a shortcut) to load cleared regional Bible packs.
+                  Zero API keys required. Pick your country or language, unwrap a Bible pack once onto your PC, and project 100% offline forever.
                 </DialogDescription>
               </div>
             </div>
@@ -317,7 +315,7 @@ export function WorldModePicker() {
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs"
+                className="h-8 gap-1.5 border-border/80 px-3 text-xs"
                 onClick={() => {
                   void useWorldStore.getState().toggleWorldMode(false)
                   useWorldStore.getState().setPickerOpen(false)
@@ -327,227 +325,99 @@ export function WorldModePicker() {
               </Button>
             )}
           </div>
+
+          {/* Spacious Horizontal 3-Step Strip */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 font-mono text-[0.65rem] font-bold text-emerald-300">
+                1
+              </span>
+              <span className="text-muted-foreground">
+                <strong className="text-foreground">Country / Language:</strong> Pick a language or tap a country shortcut.
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 font-mono text-[0.65rem] font-bold text-emerald-300">
+                2
+              </span>
+              <span className="text-muted-foreground">
+                <strong className="text-foreground">Download &amp; Unwrap:</strong> Verified &amp; saved 100% offline on your PC.
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 font-mono text-[0.65rem] font-bold text-emerald-300">
+                3
+              </span>
+              <span className="text-muted-foreground">
+                <strong className="text-foreground">Read &amp; Project:</strong> Open chapters &amp; verses or return to Normal Mode.
+              </span>
+            </div>
+          </div>
         </DialogHeader>
 
-        <div className="space-y-4">
-          {/* 3-Step Human-Friendly Flow Strip */}
-          <div className="grid grid-cols-3 gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2.5 text-[0.68rem]">
-            <div className="space-y-0.5">
-              <p className="font-semibold text-emerald-300">1. Country / Language</p>
-              <p className="text-muted-foreground">Pick your language or tap a country shortcut.</p>
-            </div>
-            <div className="space-y-0.5 border-l border-border/60 pl-2">
-              <p className="font-semibold text-emerald-300">2. Download &amp; Unwrap</p>
-              <p className="text-muted-foreground">Unpacks once onto your PC — 100% offline forever.</p>
-            </div>
-            <div className="space-y-0.5 border-l border-border/60 pl-2">
-              <p className="font-semibold text-emerald-300">3. Chapters &amp; Normal Exit</p>
-              <p className="text-muted-foreground">Browse books &amp; verses, or return safely to Normal Mode.</p>
-            </div>
-          </div>
-
-          {/* Unwrapped & Ready Banner */}
-          {unwrappedPack && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-3.5 py-2.5 text-xs">
-              <div className="flex items-center gap-2.5">
-                <CheckCircle2Icon className="size-4.5 shrink-0 text-emerald-400" />
-                <div>
-                  <p className="font-semibold text-foreground">
-                    Pack Unwrapped &amp; Saved Offline: {unwrappedPack.name} ({unwrappedPack.abbreviation})
-                  </p>
-                  <p className="text-[0.68rem] text-emerald-200/85">
-                    {unwrappedPack.bookCount} books · {unwrappedPack.verseCount.toLocaleString()} verses ready offline. You can return to Normal Mode anytime and your pack stays saved.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  className="h-7 gap-1.5 bg-emerald-600 text-xs text-white hover:bg-emerald-500"
-                  onClick={() => {
-                    setUnwrappedPack(null)
-                    useWorldStore.getState().setPickerOpen(false)
-                  }}
-                >
-                  <BookOpenIcon className="size-3.5" />
-                  Open Chapters &amp; Verses
-                </Button>
+        {/* Contextual Action Banners (only shown when active) */}
+        {unwrappedPack && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2Icon className="size-5 shrink-0 text-emerald-400" />
+              <div>
+                <p className="font-semibold text-foreground">
+                  Pack Unwrapped &amp; Ready Offline: {unwrappedPack.name} ({unwrappedPack.abbreviation})
+                </p>
+                <p className="text-[0.7rem] text-emerald-200/85">
+                  {unwrappedPack.bookCount} books · {unwrappedPack.verseCount.toLocaleString()} verses saved on your PC.
+                </p>
               </div>
             </div>
-          )}
-
-          {/* Transparent STT capability notice */}
-          <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-            <MicIcon className="size-3.5 shrink-0 text-amber-400" />
-            <span>
-              <strong className="text-foreground/90">English speech recognition:</strong> Live voice detection listens in English and automatically displays matching verses in your active World Mode pack.
-            </span>
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 bg-emerald-600 px-3.5 text-xs text-white hover:bg-emerald-500"
+              onClick={() => {
+                setUnwrappedPack(null)
+                useWorldStore.getState().setPickerOpen(false)
+              }}
+            >
+              <BookOpenIcon className="size-3.5" />
+              Open Chapters &amp; Verses
+            </Button>
           </div>
+        )}
 
-          {/* Language-first Picker */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        {importError && (
+          <div className="flex shrink-0 items-start gap-2.5 rounded-xl border border-destructive/50 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+            <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Imported pack blocked by security check</p>
+              <p className="opacity-90">{importError}</p>
+            </div>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="h-6 w-6"
+              onClick={() => useWorldStore.getState().clearImportState()}
+            >
+              <XIcon className="size-3.5" />
+            </Button>
+          </div>
+        )}
+
+        {importPreview && (
+          <div className="shrink-0 space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5">
+            <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-foreground">
-                  1. Language ({languageChoices.length})
-                </span>
-                {selectedCountryMeta && (
-                  <span className="text-[0.68rem] text-emerald-400">
-                    Suggested for {selectedCountryMeta.name}
-                  </span>
-                )}
-              </div>
-              <Input
-                value={languageSearch}
-                onChange={(e) => setLanguageSearch(e.target.value)}
-                placeholder="Search language (e.g. Hausa, Igbo, Spanish)..."
-                className="h-6.5 w-56 text-xs"
-              />
-            </div>
-            <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto pr-1">
-              <Button
-                size="xs"
-                variant={language === null ? "default" : "outline"}
-                className="h-7 text-xs"
-                onClick={() => void useWorldStore.getState().selectLanguage(null)}
-              >
-                All Languages
-              </Button>
-              {languageChoices.slice(0, languageSearch.trim() ? 60 : 28).map((lang) => {
-                const isSelected = language?.toLowerCase() === lang.code.toLowerCase()
-                const isSuggested =
-                  selectedCountryMeta?.suggestedLanguages.includes(lang.code) ?? false
-                return (
-                  <Button
-                    key={lang.code}
-                    size="xs"
-                    variant={isSelected ? "default" : "outline"}
-                    className={`h-7 gap-1.5 text-xs ${
-                      !isSelected && isSuggested ? "border-emerald-500/40 bg-emerald-500/5" : ""
-                    }`}
-                    onClick={() => void useWorldStore.getState().selectLanguage(lang.code)}
-                  >
-                    <span>{lang.nativeName}</span>
-                    <span className="font-mono text-[0.625rem] opacity-70 uppercase">
-                      {lang.code}
-                    </span>
-                    {lang.installedCount > 0 && (
-                      <Badge variant="secondary" className="h-4 px-1 text-[0.6rem]">
-                        {lang.installedCount}
-                      </Badge>
-                    )}
-                  </Button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Country Shortcut Picker */}
-          <div className="space-y-2 rounded-lg border border-border/60 bg-muted/15 p-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted-foreground">
-                Country Shortcut (optional — suggests local languages)
-              </span>
-              <Input
-                value={countrySearch}
-                onChange={(e) => setCountrySearch(e.target.value)}
-                placeholder="Filter country (e.g. Nigeria, Brazil)..."
-                className="h-6.5 w-48 text-xs"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {country && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="h-6 px-2 text-[0.68rem] text-muted-foreground"
-                  onClick={() => void handleSelectCountry(null)}
-                >
-                  Clear Country
-                </Button>
-              )}
-              {filteredCountries.slice(0, 12).map((c) => {
-                const active = country?.toUpperCase() === c.code.toUpperCase()
-                return (
-                  <Button
-                    key={c.code}
-                    size="xs"
-                    variant={active ? "secondary" : "ghost"}
-                    className={`h-6 px-2 text-[0.68rem] ${
-                      active ? "border border-emerald-500/40 text-emerald-400" : ""
-                    }`}
-                    onClick={() => void handleSelectCountry(c.code)}
-                  >
-                    <span className="font-mono opacity-70">{c.code}</span>
-                    <span>{c.name}</span>
-                  </Button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Quarantine Inspection Error or Preview Card */}
-          {importError && (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive">
-              <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="font-semibold">Imported pack blocked by security check</p>
-                <p className="opacity-90">{importError}</p>
-              </div>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                className="h-6 w-6"
-                onClick={() => useWorldStore.getState().clearImportState()}
-              >
-                <XIcon className="size-3.5" />
-              </Button>
-            </div>
-          )}
-
-          {importPreview && (
-            <div className="space-y-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheckIcon className="size-4 text-emerald-400" />
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">
-                      Quarantine Verified: {importPreview.inspection.manifest.name} ({importPreview.inspection.manifest.abbreviation})
-                    </p>
-                    <p className="text-[0.68rem] text-muted-foreground">
-                      From <span className="font-mono">{importPreview.originalFilename}</span> ·{" "}
-                      {importPreview.inspection.manifest.bookCount} books ·{" "}
-                      {importPreview.inspection.manifest.verseCount.toLocaleString()} verses ·{" "}
-                      v{importPreview.inspection.manifest.packVersion}
-                      {importPreview.replacesExistingVersion
-                        ? ` (replaces v${importPreview.replacesExistingVersion})`
-                        : ""}
-                    </p>
-                  </div>
+                <ShieldCheckIcon className="size-4.5 text-emerald-400" />
+                <div>
+                  <p className="text-xs font-semibold text-foreground">
+                    Quarantine Verified: {importPreview.inspection.manifest.name} ({importPreview.inspection.manifest.abbreviation})
+                  </p>
+                  <p className="text-[0.68rem] text-muted-foreground">
+                    From <span className="font-mono">{importPreview.originalFilename}</span> ·{" "}
+                    {importPreview.inspection.manifest.bookCount} books ·{" "}
+                    {importPreview.inspection.manifest.verseCount.toLocaleString()} verses · v{importPreview.inspection.manifest.packVersion}
+                  </p>
                 </div>
-                <Badge variant="outline" className="text-[0.65rem]">
-                  {getCoverageBadgeLabel(importPreview.inspection.manifest.coverage).label}
-                </Badge>
               </div>
-
-              <div className="rounded border border-border/60 bg-background/60 p-2 text-[0.7rem] text-muted-foreground space-y-1">
-                <p className="text-foreground/90 font-medium">
-                  Credit: {importPreview.inspection.manifest.creditText}
-                </p>
-                <p>
-                  License: {importPreview.inspection.manifest.licenseName} · Source:{" "}
-                  <span className="font-mono">{importPreview.inspection.manifest.sourceUrl}</span>
-                </p>
-                <p>
-                  Books: {importPreview.inspection.sampleBooks.join(", ")}
-                  {importPreview.inspection.manifest.bookCount >
-                  importPreview.inspection.sampleBooks.length
-                    ? "…"
-                    : ""}
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2">
+              <div className="flex items-center gap-2">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -562,63 +432,184 @@ export function WorldModePicker() {
                   onClick={() => void handleAcceptImport()}
                 >
                   <ShieldCheckIcon className="size-3.5" />
-                  Trust &amp; Install Pack
+                  Trust &amp; Unwrap Pack
                 </Button>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Download Size + Mobile Data Confirmation Prompt */}
-          {confirmDownload && (
-            <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-              <div className="flex items-start gap-2">
-                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-400" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-foreground">
-                    Download {confirmDownload.abbreviation} — {confirmDownload.name}?
-                  </p>
-                  <p className="text-muted-foreground">
-                    Size: <strong>{formatBytesCompact(confirmDownload.sizeBytes)}</strong> ·{" "}
-                    {confirmDownload.bookCount} books ({getCoverageBadgeLabel(confirmDownload.coverage).label}).
-                    Avoid cellular mobile data if you are on a metered connection. Works 100% offline once downloaded.
-                  </p>
+        {confirmDownload && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-4 py-3 text-xs">
+            <div className="flex items-start gap-2.5 max-w-2xl">
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-400" />
+              <div className="space-y-0.5">
+                <p className="font-semibold text-foreground">
+                  Unwrap {confirmDownload.abbreviation} — {confirmDownload.name} ({formatBytesCompact(confirmDownload.sizeBytes)})?
+                </p>
+                <p className="text-muted-foreground">
+                  {confirmDownload.bookCount} books ({getCoverageBadgeLabel(confirmDownload.coverage).label}). Works 100% offline once downloaded—be mindful on metered mobile data.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 text-xs"
+                onClick={() => setConfirmDownload(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 px-3.5 text-xs"
+                onClick={() => void handleConfirmDownload(confirmDownload)}
+              >
+                <DownloadIcon className="size-3.5" />
+                Download &amp; Unwrap ({formatBytesCompact(confirmDownload.sizeBytes)})
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Spacious 2-Column Workspace */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-hidden lg:grid-cols-12">
+          {/* LEFT PANE: Country Shortcut + Language Explorer */}
+          <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto custom-scroll pr-1 lg:col-span-5">
+            {/* Country Shortcut */}
+            <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/15 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-foreground">Country Shortcut</p>
                   <p className="text-[0.68rem] text-muted-foreground">
-                    Credit: {confirmDownload.creditText}
+                    Optional — highlights languages spoken in that country
                   </p>
                 </div>
+                {country && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="h-6 px-2 text-[0.68rem] text-emerald-300 hover:text-emerald-200"
+                    onClick={() => void handleSelectCountry(null)}
+                  >
+                    Clear ({country})
+                  </Button>
+                )}
               </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs"
-                  onClick={() => setConfirmDownload(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  className="h-7 gap-1.5 text-xs"
-                  onClick={() => void handleConfirmDownload(confirmDownload)}
-                >
-                  <DownloadIcon className="size-3.5" />
-                  Confirm ({formatBytesCompact(confirmDownload.sizeBytes)})
-                </Button>
+
+              <Input
+                value={countrySearch}
+                onChange={(e) => setCountrySearch(e.target.value)}
+                placeholder="Filter country (e.g. Nigeria, Ghana, Kenya, Brazil)..."
+                className="h-8 text-xs"
+              />
+
+              <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto custom-scroll pr-1">
+                {filteredCountries.slice(0, countrySearch.trim() ? 36 : 18).map((c) => {
+                  const active = country?.toUpperCase() === c.code.toUpperCase()
+                  return (
+                    <Button
+                      key={c.code}
+                      size="xs"
+                      variant={active ? "secondary" : "outline"}
+                      className={`h-7 gap-1 px-2.5 text-[0.7rem] ${
+                        active
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                          : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                      onClick={() => void handleSelectCountry(c.code)}
+                    >
+                      <span className="font-mono text-[0.62rem] opacity-70">{c.code}</span>
+                      <span>{c.name}</span>
+                    </Button>
+                  )
+                })}
               </div>
             </div>
-          )}
 
-          {/* Packs List (Installed + Catalog) */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            {/* Language-First Explorer */}
+            <div className="flex min-h-[180px] flex-1 flex-col gap-2.5 rounded-xl border border-border/70 bg-muted/15 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    1. Language ({languageChoices.length})
+                  </span>
+                  {selectedCountryMeta && (
+                    <Badge variant="outline" className="border-emerald-500/35 bg-emerald-500/10 text-[0.62rem] text-emerald-300">
+                      Suggested for {selectedCountryMeta.name}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+
+              <Input
+                value={languageSearch}
+                onChange={(e) => setLanguageSearch(e.target.value)}
+                placeholder="Search language (e.g. Hausa, Igbo, Yoruba, Arabic, Spanish)..."
+                className="h-8 text-xs"
+              />
+
+              <div className="flex flex-1 flex-wrap content-start gap-1.5 overflow-y-auto custom-scroll pr-1">
+                <Button
+                  size="xs"
+                  variant={language === null ? "default" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => void useWorldStore.getState().selectLanguage(null)}
+                >
+                  All Languages
+                </Button>
+                {languageChoices.slice(0, languageSearch.trim() ? 80 : 36).map((lang) => {
+                  const isSelected = language?.toLowerCase() === lang.code.toLowerCase()
+                  const isSuggested =
+                    selectedCountryMeta?.suggestedLanguages.includes(lang.code) ?? false
+                  return (
+                    <Button
+                      key={lang.code}
+                      size="xs"
+                      variant={isSelected ? "default" : "outline"}
+                      className={`h-7 gap-1.5 px-2.5 text-xs ${
+                        !isSelected && isSuggested
+                          ? "border-emerald-500/40 bg-emerald-500/8 text-emerald-200"
+                          : ""
+                      }`}
+                      onClick={() => void useWorldStore.getState().selectLanguage(lang.code)}
+                    >
+                      <span>{lang.nativeName}</span>
+                      <span className="font-mono text-[0.6rem] opacity-70 uppercase">
+                        {lang.code}
+                      </span>
+                      {lang.installedCount > 0 && (
+                        <Badge variant="secondary" className="h-4 px-1 text-[0.58rem]">
+                          {lang.installedCount}
+                        </Badge>
+                      )}
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Compact Speech Note */}
+            <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-[0.7rem] text-muted-foreground">
+              <MicIcon className="size-3.5 shrink-0 text-amber-400" />
+              <span>
+                <strong className="text-foreground/90">English speech recognition:</strong> Spoken English references map automatically to your active regional Bible pack.
+              </span>
+            </div>
+          </div>
+
+          {/* RIGHT PANE: Spacious Bible Packs List */}
+          <div className="flex min-h-0 flex-col gap-3 overflow-hidden rounded-xl border border-border/70 bg-muted/10 p-3.5 lg:col-span-7">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-foreground">
                   2. Bible Packs ({visibleInstalledPacks.length} installed, {visibleDownloadablePacks.length} available)
                 </span>
                 {catalogFromCache && (
-                  <Badge variant="outline" className="gap-1 text-[0.625rem] text-amber-400">
+                  <Badge variant="outline" className="gap-1 border-emerald-500/30 text-[0.6rem] text-emerald-300">
                     <WifiOffIcon className="size-2.5" />
-                    Cached Offline Catalog
+                    Offline Catalog Ready
                   </Badge>
                 )}
               </div>
@@ -627,13 +618,13 @@ export function WorldModePicker() {
                 <Button
                   size="xs"
                   variant="outline"
-                  className="h-7 gap-1 text-xs"
+                  className="h-7 gap-1.5 px-2.5 text-xs"
                   disabled={isInspectingImport}
                   onClick={() => void handleBrowseImportFile()}
                   title="Safely inspect and import a .sqlite Bible pack from USB drive or WhatsApp"
                 >
                   {isInspectingImport ? (
-                    <Loader2Icon className="size-3 animate-spin motion-reduce:animate-none" />
+                    <Loader2Icon className="size-3 animate-spin" />
                   ) : (
                     <FolderInputIcon className="size-3" />
                   )}
@@ -642,28 +633,24 @@ export function WorldModePicker() {
                 <Button
                   size="xs"
                   variant="ghost"
-                  className="h-7 gap-1 text-xs"
+                  className="h-7 gap-1 px-2 text-xs"
                   disabled={isCatalogLoading}
                   onClick={() => void useWorldStore.getState().fetchCatalog(true)}
                 >
-                  <RefreshCwIcon
-                    className={`size-3 ${
-                      isCatalogLoading ? "animate-spin motion-reduce:animate-none" : ""
-                    }`}
-                  />
-                  Refresh Catalog
+                  <RefreshCwIcon className={`size-3 ${isCatalogLoading ? "animate-spin" : ""}`} />
+                  Refresh
                 </Button>
               </div>
             </div>
 
             {catalogError && !catalogFromCache && (
-              <div className="rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5 text-[0.7rem] text-muted-foreground">
+              <div className="shrink-0 rounded-md border border-border/60 bg-muted/20 px-3 py-1.5 text-[0.7rem] text-muted-foreground">
                 Catalog note: {catalogError}
               </div>
             )}
 
-            <ScrollArea className="h-64 rounded-lg border border-border/70 bg-muted/10 p-2">
-              <div className="space-y-2">
+            <ScrollArea className="min-h-0 flex-1 pr-2">
+              <div className="space-y-2.5 pb-1">
                 {/* Installed Packs */}
                 {visibleInstalledPacks.map((pack) => {
                   const isActive = enabled && activePackId === pack.id
@@ -675,38 +662,38 @@ export function WorldModePicker() {
                   return (
                     <div
                       key={pack.id}
-                      className={`rounded-lg border p-2.5 transition-colors motion-reduce:transition-none ${
+                      className={`rounded-xl border p-3.5 transition-colors ${
                         isActive
                           ? "border-emerald-500/50 bg-emerald-500/10"
-                          : "border-border/60 bg-card/60"
+                          : "border-border/70 bg-card/70 hover:border-border"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold text-foreground">
                               {pack.abbreviation}
                             </span>
-                            <span className="truncate text-xs font-medium text-foreground">
+                            <span className="text-xs font-semibold text-foreground">
                               {pack.name}
                             </span>
-                            <Badge variant="outline" className="h-4 px-1.5 text-[0.6rem]">
+                            <Badge variant="outline" className="h-4.5 px-1.5 text-[0.62rem]">
                               {cov.label}
                             </Badge>
-                            <Badge variant="secondary" className="h-4 px-1.5 text-[0.6rem]">
-                              Offline · v{pack.packVersion}
+                            <Badge variant="secondary" className="h-4.5 bg-emerald-500/15 px-1.5 text-[0.62rem] text-emerald-300">
+                              ✓ Unwrapped Offline · v{pack.packVersion}
                             </Badge>
                           </div>
-                          <p className="text-[0.68rem] text-muted-foreground">
+                          <p className="text-[0.7rem] text-muted-foreground">
                             {pack.languageName} · {pack.bookCount} books ·{" "}
                             {pack.verseCount.toLocaleString()} verses · {pack.licenseName}
                           </p>
-                          <p className="line-clamp-1 text-[0.65rem] text-muted-foreground/80">
+                          <p className="line-clamp-1 text-[0.66rem] text-muted-foreground/80">
                             {pack.creditText}
                           </p>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {hasUpdate && catalogMatch && (
                             <Button
                               size="xs"
@@ -720,7 +707,7 @@ export function WorldModePicker() {
                           <Button
                             size="xs"
                             variant={isActive ? "secondary" : "default"}
-                            className="h-7 gap-1 text-xs"
+                            className="h-8 gap-1.5 px-3 text-xs"
                             onClick={async () => {
                               if (!enabled) {
                                 await useWorldStore.getState().toggleWorldMode(true)
@@ -731,12 +718,12 @@ export function WorldModePicker() {
                           >
                             {isActive ? (
                               <>
-                                <CheckCircle2Icon className="size-3 text-emerald-400" />
-                                Active
+                                <CheckCircle2Icon className="size-3.5 text-emerald-400" />
+                                Open Chapters
                               </>
                             ) : (
                               <>
-                                <BookOpenIcon className="size-3" />
+                                <BookOpenIcon className="size-3.5" />
                                 Use Pack
                               </>
                             )}
@@ -744,10 +731,10 @@ export function WorldModePicker() {
                           <Button
                             size="icon-xs"
                             variant={confirmDeleteId === pack.id ? "destructive" : "ghost"}
-                            className="h-7 w-7"
+                            className="h-8 w-8"
                             title={
                               confirmDeleteId === pack.id
-                                ? "Click again to delete this pack"
+                                ? "Click again to remove this pack"
                                 : "Remove pack"
                             }
                             onClick={() => void handleDeletePack(pack)}
@@ -760,7 +747,7 @@ export function WorldModePicker() {
                   )
                 })}
 
-                {/* Downloadable Catalog Packs (cleared === true only) */}
+                {/* Downloadable Catalog Packs */}
                 {visibleDownloadablePacks.slice(0, 80).map((entry) => {
                   const prog = progressByPack[entry.id]
                   const isDownloading =
@@ -775,51 +762,51 @@ export function WorldModePicker() {
                   return (
                     <div
                       key={entry.id}
-                      className="rounded-lg border border-border/60 bg-card/40 p-2.5 space-y-2"
+                      className="space-y-2 rounded-xl border border-border/60 bg-card/55 p-3.5 transition-colors hover:border-border"
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold text-foreground">
                               {entry.abbreviation}
                             </span>
-                            <span className="truncate text-xs font-medium text-foreground">
+                            <span className="text-xs font-medium text-foreground">
                               {entry.name}
                             </span>
-                            <Badge variant="outline" className="h-4 px-1.5 text-[0.6rem]">
+                            <Badge variant="outline" className="h-4.5 px-1.5 text-[0.62rem]">
                               {cov.label}
                             </Badge>
-                            <Badge variant="outline" className="h-4 px-1.5 text-[0.6rem]">
+                            <Badge variant="outline" className="h-4.5 px-1.5 font-mono text-[0.62rem]">
                               {formatBytesCompact(entry.sizeBytes)}
                             </Badge>
                           </div>
-                          <p className="text-[0.68rem] text-muted-foreground">
+                          <p className="text-[0.7rem] text-muted-foreground">
                             {entry.languageName} · {entry.bookCount} books · {entry.licenseName} · v{entry.packVersion}
                           </p>
-                          <p className="line-clamp-1 text-[0.65rem] text-muted-foreground/80">
+                          <p className="line-clamp-1 text-[0.66rem] text-muted-foreground/80">
                             {entry.creditText}
                           </p>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {isDownloading ? (
                             <Button
                               size="xs"
                               variant="outline"
-                              className="h-7 gap-1 text-xs"
+                              className="h-8 gap-1.5 px-3 text-xs"
                               onClick={() => void useWorldStore.getState().cancelDownload(entry.id)}
                             >
-                              <PauseIcon className="size-3" />
+                              <PauseIcon className="size-3.5" />
                               Pause ({pct}%)
                             </Button>
                           ) : (
                             <Button
                               size="xs"
                               variant="outline"
-                              className="h-7 gap-1 text-xs"
+                              className="h-8 gap-1.5 px-3 text-xs"
                               onClick={() => setConfirmDownload(entry)}
                             >
-                              <DownloadIcon className="size-3" />
+                              <DownloadIcon className="size-3.5" />
                               {isPaused ? `Resume (${pct}%)` : "Download"}
                             </Button>
                           )}
@@ -827,16 +814,16 @@ export function WorldModePicker() {
                       </div>
 
                       {(isDownloading || isPaused || prog?.status === "failed") && prog && (
-                        <div className="space-y-1">
+                        <div className="space-y-1 pt-0.5">
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                             <div
-                              className="h-full bg-emerald-500 transition-[width] motion-reduce:transition-none"
+                              className="h-full bg-emerald-500 transition-[width]"
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <p className="text-[0.65rem] text-muted-foreground">
+                          <p className="text-[0.68rem] text-muted-foreground">
                             {prog.status === "verifying"
-                              ? "Verifying SHA-256 checksum & SQLite signature..."
+                              ? "Verifying SHA-256 checksum & unwrapping offline SQLite pack..."
                               : prog.status === "cancelled"
                               ? `Paused at ${formatBytesCompact(prog.downloadedBytes)} / ${formatBytesCompact(prog.totalBytes)}. Click Resume anytime.`
                               : prog.status === "failed"
@@ -850,14 +837,14 @@ export function WorldModePicker() {
                 })}
 
                 {visibleDownloadablePacks.length > 80 && (
-                  <p className="px-2 py-1 text-center text-[0.68rem] text-muted-foreground">
-                    Showing 80 of {visibleDownloadablePacks.length} packs — choose a language or country filter above to narrow results.
+                  <p className="px-2 py-2 text-center text-xs text-muted-foreground">
+                    Showing 80 of {visibleDownloadablePacks.length} packs — choose a language or country on the left to narrow results.
                   </p>
                 )}
 
                 {visibleInstalledPacks.length === 0 && visibleDownloadablePacks.length === 0 && (
-                  <div className="p-6 text-center text-xs text-muted-foreground">
-                    No cleared packs found for this language yet. Choose <strong>All Languages</strong> or click <strong>Import Pack (.sqlite)</strong> to verify and load a pack from USB or WhatsApp.
+                  <div className="p-8 text-center text-xs text-muted-foreground">
+                    No cleared packs found for this filter yet. Choose <strong>All Languages</strong> on the left or click <strong>Import Pack (.sqlite)</strong> to load a pack from USB or WhatsApp.
                   </div>
                 )}
               </div>

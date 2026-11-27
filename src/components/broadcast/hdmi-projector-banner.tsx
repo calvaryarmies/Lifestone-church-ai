@@ -1,14 +1,8 @@
 /**
  * HdmiProjectorBanner
  *
- * Appears automatically when a new monitor/projector is detected (HDMI plug-in).
- * Guides the user step-by-step:
- *   Step 1 – "New display detected – Accept HDMI connection"
- *   Step 2 – "Select your projector screen"
- *   Step 3 – "Project" button that opens the broadcast window fullscreen
- *             on the selected monitor, sized to match the display exactly.
- *
- * The banner is fully responsive and adapts its layout based on available space.
+ * Appears automatically when a new monitor/projector is detected (HDMI plug-in),
+ * including when Windows defaults an HDMI cable to Duplicate (Mirror) mode!
  */
 
 import { useState, useCallback, useEffect } from "react"
@@ -21,6 +15,8 @@ import {
   X,
   Monitor,
   RefreshCw,
+  Columns2Icon,
+  AlertTriangleIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -31,10 +27,8 @@ import type { Monitor as TauriMonitor } from "@tauri-apps/api/window"
 export type Step = "notify" | "select" | "done"
 
 export interface HdmiProjectorBannerProps extends HdmiMonitorState {
-  /** Whether a broadcast window is currently open */
   projectorOpen: boolean
   onProjectorOpen: (open: boolean) => void
-  /** Optional initial step when opening manually */
   initialStep?: Step
 }
 
@@ -64,10 +58,9 @@ function MonitorCard({
           : "border-border bg-card text-muted-foreground hover:border-border/80 hover:bg-card/80 hover:text-foreground"
       )}
     >
-      {/* Mini screen preview */}
       <div
         className={cn(
-          "rounded border-2 flex items-center justify-center transition-colors",
+          "flex items-center justify-center rounded border-2 transition-colors",
           selected ? "border-lime-500/60 bg-lime-500/10" : "border-border bg-background"
         )}
         style={{
@@ -85,13 +78,13 @@ function MonitorCard({
 
       <div className="text-center">
         <p className="text-xs font-medium leading-tight">
-          {isPrimary ? "Primary Display" : `Display ${index + 1} (External)`}
+          {isPrimary ? "Primary Laptop Screen" : `Display ${index + 1} (HDMI / Projector)`}
         </p>
-        <p className="text-[0.625rem] text-muted-foreground leading-tight">
+        <p className="text-[0.625rem] leading-tight text-muted-foreground">
           {width}×{height}
         </p>
         {monitor.name && (
-          <p className="text-[0.6rem] text-muted-foreground/70 truncate max-w-[80px] leading-tight">
+          <p className="max-w-[110px] truncate text-[0.6rem] leading-tight text-muted-foreground/70">
             {monitor.name}
           </p>
         )}
@@ -106,10 +99,13 @@ function MonitorCard({
 
 export function HdmiProjectorBanner({
   monitors,
+  physicalDisplayCount,
+  isDuplicateMode,
   hdmiDetected,
   projectorMonitor,
   dismissHdmi,
   refresh,
+  switchToExtendMode,
   projectorOpen,
   onProjectorOpen,
   initialStep,
@@ -120,8 +116,8 @@ export function HdmiProjectorBanner({
   )
   const [launching, setLaunching] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [switchingExtend, setSwitchingExtend] = useState(false)
 
-  // Sync step if parent asks for a specific step or HDMI event fires
   useEffect(() => {
     if (initialStep) {
       setStep(initialStep)
@@ -130,7 +126,6 @@ export function HdmiProjectorBanner({
     }
   }, [initialStep, hdmiDetected])
 
-  // Update selected monitor whenever monitors change
   useEffect(() => {
     if (projectorMonitor) {
       setSelectedMonitorIdx(projectorMonitor.index)
@@ -142,10 +137,18 @@ export function HdmiProjectorBanner({
   }, [projectorMonitor, monitors.length])
 
   const handleAccept = () => {
-    // Pre-select the projector monitor
     const idx = projectorMonitor?.index ?? (monitors.length > 1 ? 1 : 0)
     setSelectedMonitorIdx(idx)
     setStep("select")
+  }
+
+  const handleSwitchExtend = async () => {
+    setSwitchingExtend(true)
+    await switchToExtendMode()
+    setTimeout(() => {
+      setSwitchingExtend(false)
+      setStep("select")
+    }, 1800)
   }
 
   const handleRefresh = async () => {
@@ -189,14 +192,13 @@ export function HdmiProjectorBanner({
 
   if (!hdmiDetected && !projectorOpen && !initialStep) return null
 
-  // ── Persistent compact bar when projector is already open ────────────────
   if (!hdmiDetected && projectorOpen) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg border border-lime-500/30 bg-lime-500/5 px-3 py-2 text-xs">
         <div className="flex items-center gap-2 text-lime-400">
           <MonitorPlay className="size-3.5 shrink-0" />
           <span className="font-medium">
-            Live on {selectedMonitorIdx === 0 ? "Primary Display" : `Display ${selectedMonitorIdx + 1}`}
+            Live on {selectedMonitorIdx === 0 ? "Primary Laptop Screen" : `Display ${selectedMonitorIdx + 1} (HDMI)`}
           </span>
           {monitors[selectedMonitorIdx] && (
             <span className="text-muted-foreground">
@@ -223,7 +225,6 @@ export function HdmiProjectorBanner({
     )
   }
 
-  // ── Step: done ────────────────────────────────────────────────────────────
   if (step === "done") {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-lime-500/30 bg-lime-500/8 px-3 py-2.5 text-xs text-lime-400">
@@ -235,29 +236,32 @@ export function HdmiProjectorBanner({
     )
   }
 
-  // ── Step: notify ─────────────────────────────────────────────────────────
   if (step === "notify") {
     return (
       <div
         role="alert"
         aria-live="assertive"
-        className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 shadow-md"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 shadow-md"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/20">
-            <Plug className="size-4 text-amber-400 animate-pulse" />
+            <Plug className="size-4 animate-pulse text-amber-400" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-bold text-foreground leading-tight">
-              🔌 New HDMI / External Display Detected
+            <p className="text-xs font-bold leading-tight text-foreground">
+              {isDuplicateMode
+                ? `🔌 HDMI Cable Detected (${physicalDisplayCount} displays in Windows Mirror/Duplicate Mode)`
+                : "🔌 New HDMI / External Display Detected"}
             </p>
-            <p className="text-[0.68rem] text-muted-foreground leading-tight truncate">
-              {monitors.length} display{monitors.length === 1 ? "" : "s"} ready — Accept to choose your projector screen
+            <p className="text-[0.68rem] leading-tight text-muted-foreground">
+              {isDuplicateMode
+                ? "Windows is mirroring your whole screen onto the TV. Click 'Switch to Extend Mode' so the TV shows ONLY Scripture while you control Lifestone here."
+                : `${monitors.length} display${monitors.length === 1 ? "" : "s"} ready — Accept to choose your projector screen`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             size="xs"
             variant="ghost"
@@ -267,24 +271,34 @@ export function HdmiProjectorBanner({
             <X className="size-3" />
             Dismiss
           </Button>
-          <Button
-            size="xs"
-            className="h-7 gap-1 px-3 text-[0.68rem] font-bold bg-amber-500 text-black hover:bg-amber-400 shadow-sm"
-            onClick={handleAccept}
-          >
-            Accept HDMI
-            <ChevronRight className="size-3.5" />
-          </Button>
+          {isDuplicateMode ? (
+            <Button
+              size="xs"
+              disabled={switchingExtend}
+              className="h-7 gap-1.5 bg-amber-500 px-3 text-[0.68rem] font-bold text-black shadow-sm hover:bg-amber-400"
+              onClick={() => void handleSwitchExtend()}
+            >
+              <Columns2Icon className="size-3.5" />
+              {switchingExtend ? "Switching to Extend..." : "Accept & Switch to Extend Mode"}
+            </Button>
+          ) : (
+            <Button
+              size="xs"
+              className="h-7 gap-1 bg-amber-500 px-3 text-[0.68rem] font-bold text-black shadow-sm hover:bg-amber-400"
+              onClick={handleAccept}
+            >
+              Accept HDMI
+              <ChevronRight className="size-3.5" />
+            </Button>
+          )}
         </div>
       </div>
     )
   }
 
-  // ── Step: select ──────────────────────────────────────────────────────────
   return (
-    <div className="rounded-lg border border-border bg-card p-3 shadow-lg space-y-3">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+    <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="flex size-6 items-center justify-center rounded-full bg-lime-500/15">
             <MonitorPlay className="size-3.5 text-lime-400" />
@@ -294,6 +308,19 @@ export function HdmiProjectorBanner({
           </span>
         </div>
         <div className="flex items-center gap-1.5">
+          {(isDuplicateMode || monitors.length <= 1) && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={switchingExtend}
+              onClick={() => void handleSwitchExtend()}
+              className="h-6 gap-1 border-amber-500/40 bg-amber-500/10 px-2 text-[0.625rem] text-amber-300 hover:bg-amber-500/20"
+              title="Switches Windows from Duplicate (Mirror) mode to Extend mode (same as Win+P → Extend)"
+            >
+              <Columns2Icon className="size-3" />
+              {switchingExtend ? "Extending..." : "Switch Windows to Extend Mode"}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="xs"
@@ -307,7 +334,7 @@ export function HdmiProjectorBanner({
           <button
             type="button"
             onClick={handleDismiss}
-            className="text-muted-foreground hover:text-foreground transition-colors"
+            className="text-muted-foreground transition-colors hover:text-foreground"
             aria-label="Dismiss"
           >
             <X className="size-3.5" />
@@ -315,7 +342,17 @@ export function HdmiProjectorBanner({
         </div>
       </div>
 
-      {/* Monitor grid — adapts to however many displays are connected */}
+      {isDuplicateMode && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.7rem] text-amber-200">
+          <span className="flex items-center gap-1.5">
+            <AlertTriangleIcon className="size-3.5 shrink-0 text-amber-400" />
+            <span>
+              Windows is currently in <strong>Duplicate (Mirror)</strong> mode, which mirrors your whole laptop onto the TV. Click <strong>Switch Windows to Extend Mode</strong> (or press <kbd className="rounded bg-black/40 px-1">Win + P</kbd> → <strong>Extend</strong>) for separate projection!
+            </span>
+          </span>
+        </div>
+      )}
+
       <div
         className="grid gap-2"
         style={{
@@ -323,8 +360,8 @@ export function HdmiProjectorBanner({
         }}
       >
         {monitors.length === 0 ? (
-          <p className="col-span-full text-center text-[0.625rem] text-muted-foreground py-3">
-            No external displays detected — plug in your HDMI cable and click Refresh Displays
+          <p className="col-span-full py-3 text-center text-[0.625rem] text-muted-foreground">
+            No displays detected — plug in your HDMI cable and click Refresh Displays
           </p>
         ) : (
           monitors.map((m, i) => (
@@ -339,33 +376,45 @@ export function HdmiProjectorBanner({
         )}
       </div>
 
-      {/* Selected screen info */}
       {monitors[selectedMonitorIdx] && (
-        <p className="text-[0.625rem] text-muted-foreground text-center">
-          Will project on{" "}
-          <span className="text-foreground font-medium">
-            {selectedMonitorIdx === 0 ? "Primary Display" : `Display ${selectedMonitorIdx + 1}`}
-          </span>{" "}
-          — {monitors[selectedMonitorIdx].size.width}×
-          {monitors[selectedMonitorIdx].size.height}
+        <p className="text-center text-[0.625rem] text-muted-foreground">
+          {selectedMonitorIdx === 0 ? (
+            <>
+              Projecting on <span className="font-medium text-amber-300">Primary Laptop Screen</span> will cover this window (press <kbd className="rounded bg-muted px-1">Esc</kbd> anytime to exit). Connect HDMI in <strong>Extend</strong> mode for a separate projector screen.
+            </>
+          ) : (
+            <>
+              Will project fullscreen on{" "}
+              <span className="font-medium text-lime-400">
+                Display {selectedMonitorIdx + 1} (HDMI / Projector)
+              </span>{" "}
+              — {monitors[selectedMonitorIdx].size.width}×
+              {monitors[selectedMonitorIdx].size.height} while your laptop keeps Lifestone controls.
+            </>
+          )}
         </p>
       )}
 
-      {/* Project button */}
-      <Button
-        className="w-full gap-2 bg-lime-600 hover:bg-lime-500 text-white text-xs h-8 font-semibold shadow"
-        disabled={monitors.length === 0 || launching}
-        onClick={handleProject}
-      >
-        <MonitorPlay className="size-3.5" />
-        {launching ? "Opening…" : projectorOpen ? "Close Projector" : "Project LIVE Now"}
-        {!launching && monitors[selectedMonitorIdx] && (
-          <span className="text-lime-200/80 text-[0.6rem]">
-            ({monitors[selectedMonitorIdx].size.width}×
-            {monitors[selectedMonitorIdx].size.height})
-          </span>
-        )}
-      </Button>
+      <div className="flex justify-end gap-2">
+        <Button size="xs" variant="ghost" onClick={handleDismiss} className="h-7 text-xs">
+          Cancel
+        </Button>
+        <Button
+          size="xs"
+          disabled={launching || monitors.length === 0}
+          onClick={() => void handleProject()}
+          className="h-7 gap-1.5 bg-lime-600 px-3 text-xs font-semibold text-white hover:bg-lime-500"
+        >
+          <MonitorPlay className="size-3.5" />
+          {launching
+            ? "Launching..."
+            : projectorOpen
+            ? "Close Projector"
+            : selectedMonitorIdx === 0
+            ? "Project on This Screen"
+            : `Project LIVE on Display ${selectedMonitorIdx + 1}`}
+        </Button>
+      </div>
     </div>
   )
 }

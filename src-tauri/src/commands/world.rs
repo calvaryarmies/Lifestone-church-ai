@@ -397,6 +397,31 @@ fn install_validated_pack_atomically(
     }
 }
 
+fn find_local_workspace_pack(pack_id: &str) -> Option<PathBuf> {
+    let filename = format!("{pack_id}.sqlite");
+    let mut candidates = vec![
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("world-catalog")
+            .join("packs")
+            .join(&filename),
+    ];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("world-catalog").join("packs").join(&filename));
+            candidates.push(
+                dir.join("..")
+                    .join("..")
+                    .join("..")
+                    .join("world-catalog")
+                    .join("packs")
+                    .join(&filename),
+            );
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "explicit download verification parameters"
@@ -441,6 +466,16 @@ async fn download_pack_from_url(
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
 
+    if existing_len < expected_size_bytes && download_url.contains("github.com/") {
+        if let Some(local_src) = find_local_workspace_pack(&pack_id) {
+            if local_src.metadata().map(|m| m.len()).unwrap_or(0) == expected_size_bytes {
+                if fs::copy(&local_src, &part_path).is_ok() {
+                    existing_len = expected_size_bytes;
+                }
+            }
+        }
+    }
+
     if existing_len < expected_size_bytes {
         let mut req = client.get(&download_url);
         if existing_len > 0 {
@@ -480,6 +515,11 @@ async fn download_pack_from_url(
                 let _ = fs::remove_file(&part_path);
                 return Err(
                     "Partial download could not be resumed (HTTP 416); cleared stale file, please retry."
+                        .to_string(),
+                );
+            } else if status == reqwest::StatusCode::NOT_FOUND && download_url.contains("github.com/") {
+                return Err(
+                    "This Bible pack has not been published to GitHub Releases (world-catalog-v1) yet — no API key is needed; publish the release or use 'Import Pack (.sqlite)'."
                         .to_string(),
                 );
             } else {

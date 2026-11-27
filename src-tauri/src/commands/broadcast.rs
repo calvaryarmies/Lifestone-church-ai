@@ -28,6 +28,87 @@ pub struct MonitorInfo {
     pub height: u32,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HdmiDisplayDiagnostics {
+    pub logical_monitor_count: usize,
+    pub physical_display_count: usize,
+    pub is_duplicate_mode: bool,
+}
+
+#[cfg(target_os = "windows")]
+fn count_windows_active_physical_displays() -> Option<usize> {
+    const QDC_ONLY_ACTIVE_PATHS: u32 = 0x0000_0002;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDisplayConfigBufferSizes(
+            flags: u32,
+            num_path_array_elements: *mut u32,
+            num_mode_info_array_elements: *mut u32,
+        ) -> i32;
+    }
+
+    let mut num_paths: u32 = 0;
+    let mut num_modes: u32 = 0;
+    // SAFETY: Stack pointers are valid for the duration of the synchronous Win32 query.
+    let rc = unsafe {
+        GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut num_paths, &mut num_modes)
+    };
+    if rc == 0 {
+        Some(num_paths as usize)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn count_windows_active_physical_displays() -> Option<usize> {
+    None
+}
+
+#[tauri::command]
+pub fn get_hdmi_display_diagnostics(
+    app: tauri::AppHandle,
+) -> Result<HdmiDisplayDiagnostics, String> {
+    let logical_monitor_count = app.available_monitors().map_err(|e| e.to_string())?.len();
+    let physical_display_count =
+        count_windows_active_physical_displays().unwrap_or(logical_monitor_count);
+    let is_duplicate_mode =
+        physical_display_count > logical_monitor_count && logical_monitor_count <= 1;
+
+    Ok(HdmiDisplayDiagnostics {
+        logical_monitor_count,
+        physical_display_count,
+        is_duplicate_mode,
+    })
+}
+
+#[tauri::command]
+pub fn set_windows_display_extend_mode() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        let display_switch = std::path::PathBuf::from(system_root)
+            .join("System32")
+            .join("DisplaySwitch.exe");
+
+        std::process::Command::new(display_switch)
+            .arg("/extend")
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to launch DisplaySwitch.exe /extend: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Automatic Extend display switching is only supported on Windows.".to_string())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NdiFrameRequest {
@@ -90,26 +171,37 @@ pub fn open_broadcast_window(
     let pos = monitor.position();
     let size = monitor.size();
 
-    // If window already exists (e.g. hidden for NDI), reuse it
+    // If window already exists (e.g. hidden for NDI), exit fullscreen before moving across monitors,
+    // place inside target monitor bounds, show on that monitor first, then enter fullscreen so Windows
+    // never fullscreens onto Primary Monitor 0 by mistake.
     if let Some(window) = app.get_webview_window(label) {
+        let _ = window.set_fullscreen(false);
+        let _ = window.set_decorations(false);
+        let _ = window.set_resizable(false);
+        let _ = window.set_always_on_top(false);
         window
             .set_position(tauri::Position::Physical(tauri::PhysicalPosition {
-                x: pos.x,
-                y: pos.y,
+                x: pos.x + 32,
+                y: pos.y + 32,
             }))
             .map_err(|e| e.to_string())?;
         window
             .set_size(tauri::Size::Physical(tauri::PhysicalSize {
-                width: size.width,
-                height: size.height,
+                width: size.width.saturating_sub(64).max(640),
+                height: size.height.saturating_sub(64).max(480),
             }))
             .map_err(|e| e.to_string())?;
-        let _ = window.set_decorations(false);
-        let _ = window.set_resizable(false);
-        let _ = window.set_always_on_top(false);
-        let _ = window.set_fullscreen(true);
         window.show().map_err(|e| e.to_string())?;
-        let _ = window.set_focus();
+        let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+            x: pos.x,
+            y: pos.y,
+        }));
+        let _ = window.set_fullscreen(true);
+        if monitor_index == 0 {
+            let _ = window.set_focus();
+        } else if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.set_focus();
+        }
         return Ok(());
     }
 
@@ -119,22 +211,36 @@ pub fn open_broadcast_window(
         "Projector - Program"
     };
 
-    WebviewWindowBuilder::new(
+    let created = WebviewWindowBuilder::new(
         &app,
         label,
         WebviewUrl::App(window_url().into()),
     )
     .title(title)
-    .position(f64::from(pos.x), f64::from(pos.y))
-    .inner_size(f64::from(size.width), f64::from(size.height))
+    .position(f64::from(pos.x + 32), f64::from(pos.y + 32))
+    .inner_size(
+        f64::from(size.width.saturating_sub(64).max(640)),
+        f64::from(size.height.saturating_sub(64).max(480)),
+    )
     .decorations(false)
     .resizable(false)
-    .fullscreen(true)
+    .visible(true)
     .always_on_top(false)
     .skip_taskbar(false)
-    .focused(true)
+    .focused(monitor_index == 0)
     .build()
     .map_err(|e| e.to_string())?;
+
+    let _ = created.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+        x: pos.x,
+        y: pos.y,
+    }));
+    let _ = created.set_fullscreen(true);
+    if monitor_index > 0 {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.set_focus();
+        }
+    }
 
     Ok(())
 }
