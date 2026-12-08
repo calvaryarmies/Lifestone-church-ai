@@ -280,7 +280,8 @@ function roundRect(
 function drawBackground(
   ctx: CanvasRenderingContext2D,
   theme: BroadcastTheme,
-  imageCache?: Map<string, HTMLImageElement>
+  imageCache?: Map<string, HTMLImageElement>,
+  videoElement?: HTMLVideoElement | null
 ): void {
   const { width, height } = theme.resolution
   const bg = theme.background
@@ -388,6 +389,114 @@ function drawBackground(
 
       if (bg.image.tint) {
         ctx.fillStyle = bg.image.tint
+        ctx.fillRect(0, 0, width, height)
+      }
+      break
+    }
+
+    case "video": {
+      ctx.fillStyle = "#090d16"
+      ctx.fillRect(0, 0, width, height)
+
+      if (!bg.video) {
+        break
+      }
+
+      const video =
+        videoElement &&
+        videoElement.readyState >= 2 &&
+        videoElement.videoWidth > 0 &&
+        videoElement.videoHeight > 0
+          ? videoElement
+          : null
+
+      if (!video) {
+        if (bg.video.tint) {
+          ctx.fillStyle = bg.video.tint
+          ctx.fillRect(0, 0, width, height)
+        }
+        break
+      }
+
+      const vidRatio = video.videoWidth / video.videoHeight
+      const canvasRatio = width / height
+      const brightnessFactor = Math.max(
+        0.05,
+        Math.min(2, bg.video.brightness / 100)
+      )
+
+      // When fit === "contain" (Full Frame / Well-Breasted — 0% cut-off):
+      // Draw a soft ambient blurred edge-to-edge backdrop first when aspect ratios differ,
+      // avoiding harsh black pillarbox/letterbox bars while preserving the full uncropped video.
+      if (
+        bg.video.fit === "contain" &&
+        Math.abs(vidRatio - canvasRatio) > 0.012
+      ) {
+        ctx.save()
+        let ambX = 0
+        let ambY = 0
+        let ambW = width
+        let ambH = height
+        if (vidRatio > canvasRatio) {
+          ambH = height
+          ambW = height * vidRatio
+          ambX = (width - ambW) / 2
+        } else {
+          ambW = width
+          ambH = width / vidRatio
+          ambY = (height - ambH) / 2
+        }
+        const ambBlur = Math.max(22, bg.video.blur + 20)
+        const ambBright = Math.max(0.16, brightnessFactor * 0.42)
+        ctx.filter = `blur(${ambBlur}px) brightness(${ambBright})`
+        ctx.drawImage(video, ambX, ambY, ambW, ambH)
+        ctx.restore()
+      }
+
+      ctx.save()
+      if (bg.video.blur > 0) {
+        ctx.filter = `blur(${bg.video.blur}px) brightness(${brightnessFactor})`
+      } else if (bg.video.brightness !== 100) {
+        ctx.filter = `brightness(${brightnessFactor})`
+      }
+
+      let drawX = 0
+      let drawY = 0
+      let drawW = width
+      let drawH = height
+
+      switch (bg.video.fit) {
+        case "cover":
+          if (vidRatio > canvasRatio) {
+            drawH = height
+            drawW = height * vidRatio
+            drawX = (width - drawW) / 2
+          } else {
+            drawW = width
+            drawH = width / vidRatio
+            drawY = (height - drawH) / 2
+          }
+          break
+        case "contain":
+          if (vidRatio > canvasRatio) {
+            drawW = width
+            drawH = width / vidRatio
+            drawY = (height - drawH) / 2
+          } else {
+            drawH = height
+            drawW = height * vidRatio
+            drawX = (width - drawW) / 2
+          }
+          break
+        case "stretch":
+          break
+      }
+
+      ctx.drawImage(video, drawX, drawY, drawW, drawH)
+      ctx.restore()
+
+      if (bg.video.tint) {
+        ctx.fillStyle = bg.video.tint
         ctx.fillRect(0, 0, width, height)
       }
       break
@@ -1102,7 +1211,7 @@ function renderVerseImpl(
   }
 
   // Draw background
-  drawBackground(ctx, scaledTheme, options?.imageCache)
+  drawBackground(ctx, scaledTheme, options?.imageCache, options?.videoElement)
 
   // Draw text box if enabled
   if (scaledTheme.textBox.enabled) {

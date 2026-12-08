@@ -51,6 +51,9 @@ pub async fn start_transcription(
     model: Option<String>,
     provider: Option<String>,
 ) -> Result<(), String> {
+    #[cfg(not(feature = "whisper"))]
+    let _ = &model;
+
     // ── 1. Guard: already running? ──────────────────────────────────────
     let (stt_active, audio_active) = {
         let app_state = state.lock().map_err(|e| e.to_string())?;
@@ -79,6 +82,7 @@ pub async fn start_transcription(
                     app.path().resource_dir().ok().map(|p| p.join("models").join("whisper").join(filename)),
                     app.path().resource_dir().ok().map(|p| p.join(filename)),
                     app.path().resource_dir().ok().map(|p| p.join("_up_").join("models").join("whisper").join(filename)),
+                    crate::commands::updater::resolve_vaulted_whisper_model(&app, filename),
                     std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("models").join("whisper").join(filename))),
                     std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join(filename))),
                     std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("resources").join("models").join("whisper").join(filename))),

@@ -66,12 +66,27 @@ function ThemeCard({
     >
       {/* Thumbnail */}
       <div className="relative aspect-video w-full overflow-hidden rounded-lg">
-        <CanvasVerse theme={theme} verse={THUMBNAIL_VERSE} className="w-full" />
+        <CanvasVerse
+          theme={theme}
+          verse={THUMBNAIL_VERSE}
+          animateVideo={isSelected || isActive}
+          className="w-full"
+        />
 
         {/* Active badge */}
         {isActive && (
           <Badge className="absolute top-1.5 left-1.5 bg-emerald-600 text-[0.5rem] text-white hover:bg-emerald-600">
             Active
+          </Badge>
+        )}
+
+        {/* Motion Video indicator */}
+        {theme.background.type === "video" && (
+          <Badge
+            variant="secondary"
+            className="absolute bottom-1.5 left-1.5 bg-black/70 text-[0.475rem] text-amber-300 backdrop-blur-xs"
+          >
+            Video Loop
           </Badge>
         )}
 

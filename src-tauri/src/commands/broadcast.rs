@@ -392,3 +392,86 @@ pub fn get_ppt_status() -> Result<bool, String> {
     let parsed: serde_json::Value = serde_json::from_str(&response).unwrap_or_default();
     Ok(parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
 }
+
+/// Copy a user-selected motion background video into `%APPDATA%/com.lifestone.church/theme_media/`
+/// so custom video themes persist durably across restarts without bloating `broadcast-themes.json`.
+#[tauri::command]
+pub fn import_theme_background_video(
+    app: tauri::AppHandle,
+    source_path: String,
+) -> Result<String, String> {
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let src = Path::new(source_path.trim());
+    if !src.exists() || !src.is_file() {
+        return Err("Selected video file does not exist.".to_string());
+    }
+
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    const ALLOWED_EXTS: &[&str] = &["mp4", "webm", "mov", "m4v", "ogv", "mkv", "avi"];
+    if !ALLOWED_EXTS.contains(&ext.as_str()) {
+        return Err(format!(
+            "Unsupported video format '.{ext}'. Please choose an MP4, WebM, or MOV video."
+        ));
+    }
+
+    let meta = std::fs::metadata(src).map_err(|e| format!("Cannot read video metadata: {e}"))?;
+    const MAX_VIDEO_BYTES: u64 = 600 * 1024 * 1024; // 600 MB safety ceiling
+    if meta.len() == 0 {
+        return Err("Selected video file is empty.".to_string());
+    }
+    if meta.len() > MAX_VIDEO_BYTES {
+        return Err("Video file exceeds 600 MB limit. Please use a shorter looping motion background.".to_string());
+    }
+
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
+    let media_dir = app_data.join("theme_media");
+    std::fs::create_dir_all(&media_dir)
+        .map_err(|e| format!("Failed to create theme_media directory: {e}"))?;
+
+    // If the file already lives inside theme_media, reuse it directly without duplicating disk usage.
+    if let (Ok(canon_src), Ok(canon_dir)) = (src.canonicalize(), media_dir.canonicalize()) {
+        if canon_src.starts_with(&canon_dir) {
+            return Ok(src.to_string_lossy().into_owned());
+        }
+    }
+
+    let raw_stem = src
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("motion-bg");
+    let safe_stem: String = raw_stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(48)
+        .collect();
+    let stem = if safe_stem.trim_matches('-').is_empty() {
+        "motion-bg"
+    } else {
+        safe_stem.trim_matches('-')
+    };
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dest = media_dir.join(format!("{stem}-{stamp}.{ext}"));
+
+    std::fs::copy(src, &dest).map_err(|e| format!("Failed to save video background: {e}"))?;
+    Ok(dest.to_string_lossy().into_owned())
+}

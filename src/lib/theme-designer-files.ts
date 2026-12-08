@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core"
 import { open, save } from "@tauri-apps/plugin-dialog"
 import { readFile, writeTextFile } from "@tauri-apps/plugin-fs"
 import type { BroadcastTheme } from "@/types"
@@ -38,6 +39,34 @@ export async function pickThemeBackgroundImage(): Promise<string | null> {
   }
   const base64 = btoa(binary)
   return `data:${mime};base64,${base64}`
+}
+
+/**
+ * Opens a native file dialog to pick a looping motion background video,
+ * copies it into durable AppData (`theme_media/`), and returns its saved path.
+ */
+export async function pickThemeBackgroundVideo(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      {
+        name: "Motion Background Videos",
+        extensions: ["mp4", "webm", "mov", "m4v", "ogv", "mkv"],
+      },
+    ],
+  })
+  if (!selected) return null
+
+  const sourcePath = typeof selected === "string" ? selected : String(selected)
+  try {
+    const savedPath = await invoke<string>("import_theme_background_video", {
+      sourcePath,
+    })
+    return savedPath
+  } catch (err) {
+    console.warn("[theme-designer-files] import_theme_background_video fallback to raw path:", err)
+    return sourcePath
+  }
 }
 
 /**

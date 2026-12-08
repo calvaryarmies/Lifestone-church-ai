@@ -16,6 +16,8 @@ import {
   MessageSquareHeartIcon,
   ZapIcon,
   CpuIcon,
+  FeatherIcon,
+  DownloadIcon,
   FolderArchiveIcon,
   GlobeIcon,
   AwardIcon,
@@ -46,6 +48,8 @@ import { useTutorialStore } from "@/stores/tutorial-store"
 import { useTheme } from "@/components/theme-provider"
 import { useHdmiMonitor } from "@/hooks/use-hdmi-monitor"
 import { useGpuInfo } from "@/hooks/use-gpu-info"
+import { useBuildEdition } from "@/hooks/use-build-edition"
+import { formatMegabytes } from "@/stores/update-store"
 import { cn } from "@/lib/utils"
 
 function WorldModeToggleButton() {
@@ -108,6 +112,10 @@ export function TransportBar() {
   const activeStanzaId = useHymnStore((s) => s.activeStanzaId)
   const hasUpdate = useUpdateStore((s) => s.hasUpdate)
   const latestRelease = useUpdateStore((s) => s.latestRelease)
+  const smartPlan = useUpdateStore((s) => s.smartPlan)
+  const downloadStatus = useUpdateStore((s) => s.downloadStatus)
+  const downloadPercent = useUpdateStore((s) => s.downloadPercent)
+  const edition = useBuildEdition()
   const unreadFeedbackCount = useFeedbackStore((s) => s.unreadCount)
   const feedbackProfile = useFeedbackStore((s) => s.profile)
   const setFeedbackDialogOpen = useFeedbackStore((s) => s.setDialogOpen)
@@ -121,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_ntbt_announcement_seen_v1_2_0") === "true"
+      return localStorage.getItem("lifestone_v1_3_0_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -129,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_ntbt_announcement_seen_v1_2_0", "true")
+      localStorage.setItem("lifestone_v1_3_0_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -154,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🇪🇸 v1.2.0 Update: New Spanish Bible Translation (NTBT) in Town!", {
+        toast("🎬 v1.3.0 Update: Motion Video Themes, World & Audio Mode!", {
           description:
-            "¡Nueva Traducción BibliaTodo (NTBT) is now bundled 100% offline! Switch to NTBT anytime in the translation toggle, alongside 2,900+ hymns & HDMI auto-detect.",
+            "Design looping dimmed video themes behind Scripture overlays, explore 438 offline World Bibles & Audio Mode, and enjoy ~30 MB Smart In-App Updates!",
           action: {
             label: "What's New",
             onClick: () => {
@@ -261,6 +269,16 @@ export function TransportBar() {
           <Badge variant="outline" className="text-[0.5625rem] uppercase">
             Free
           </Badge>
+          {edition.isLite && (
+            <Badge
+              variant="outline"
+              className="gap-1 border-cyan-500/40 bg-cyan-500/10 text-[0.5625rem] font-semibold uppercase text-cyan-300"
+              title="Lifestone Lite Edition — Full worship projection, World Mode, Audio Mode & Motion Video Themes without heavy local GPU AI bloat"
+            >
+              <FeatherIcon className="size-2.5" />
+              Lite
+            </Badge>
+          )}
 
           {/* Optional World Mode toggle (OFF = unchanged default Lifestone) */}
           <WorldModeToggleButton />
@@ -431,38 +449,76 @@ export function TransportBar() {
             </span>
           </Button>
 
-          {/* Release Notification Bell with Persistent Notification Badge */}
-          <div className="relative flex items-center">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={
-                hasUpdate
-                  ? `New update available: v${latestRelease?.version}`
-                  : !hasSeenHymnNotification
-                  ? "v1.2.0 New Feature: Spanish Bible Translation (NTBT) Available!"
-                  : "Notifications & Updates"
-              }
-              onClick={() => {
-                dismissHymnNotification()
-                useUpdateStore.getState().openDialog()
-              }}
-            >
-              <BellIcon className="size-3.5" />
-            </Button>
-            {(hasUpdate || !hasSeenHymnNotification) && (
-              <span
+          {/* Release Notification Bell + Smart Update Action Pill */}
+          <div className="relative flex items-center gap-1">
+            {hasUpdate && (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  dismissHymnNotification()
+                  useUpdateStore.getState().openDialog()
+                }}
+                title={
+                  downloadStatus === "ready-to-install"
+                    ? `v${latestRelease?.version} downloaded — click to Install & Restart`
+                    : downloadStatus === "downloading"
+                      ? `Downloading Smart Update (${Math.round(downloadPercent)}%)`
+                      : `Smart Update v${latestRelease?.version} available`
+                }
                 className={cn(
-                  "pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-card animate-pulse",
-                  hasUpdate ? "bg-rose-500" : "bg-cyan-400"
+                  "h-7 gap-1 px-2 text-[0.65rem] font-semibold",
+                  downloadStatus === "ready-to-install"
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                    : downloadStatus === "downloading"
+                      ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+                      : "border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
                 )}
+              >
+                <DownloadIcon className="size-3" />
+                <span>
+                  {downloadStatus === "ready-to-install"
+                    ? "Ready · Restart"
+                    : downloadStatus === "downloading"
+                      ? `Updating ${Math.round(downloadPercent)}%`
+                      : smartPlan
+                        ? `Update · ${formatMegabytes(smartPlan.asset.size)}`
+                        : `Update v${latestRelease?.version}`}
+                </span>
+              </Button>
+            )}
+            <div className="relative flex items-center">
+              <Button
+                variant="ghost"
+                size="icon-sm"
                 title={
                   hasUpdate
-                    ? `New release available: v${latestRelease?.version}`
-                    : "v1.2.0 New feature: Spanish Bible (NTBT) & Hymnal"
+                    ? `New update available: v${latestRelease?.version}`
+                    : !hasSeenHymnNotification
+                    ? "v1.3.0 New Features: Motion Video Themes, World Mode & Smart Updates!"
+                    : "Notifications & Updates"
                 }
-              />
-            )}
+                onClick={() => {
+                  dismissHymnNotification()
+                  useUpdateStore.getState().openDialog()
+                }}
+              >
+                <BellIcon className="size-3.5" />
+              </Button>
+              {(hasUpdate || !hasSeenHymnNotification) && (
+                <span
+                  className={cn(
+                    "pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-card animate-pulse",
+                    hasUpdate ? "bg-rose-500" : "bg-cyan-400"
+                  )}
+                  title={
+                    hasUpdate
+                      ? `New release available: v${latestRelease?.version}`
+                      : "v1.3.0 New features: Motion Video Themes, World Mode & Smart Updates"
+                  }
+                />
+              )}
+            </div>
           </div>
 
           {/* ── Top Corner "Talk to the Developer" Button ── */}

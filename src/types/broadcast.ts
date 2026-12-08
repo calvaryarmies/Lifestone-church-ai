@@ -39,6 +39,7 @@ export interface RenderOptions {
   offsetY?: number
   scale?: number
   imageCache?: Map<string, HTMLImageElement>
+  videoElement?: HTMLVideoElement | null
 }
 
 export type TextHorizontalAlign = "left" | "center" | "right" | "justify"

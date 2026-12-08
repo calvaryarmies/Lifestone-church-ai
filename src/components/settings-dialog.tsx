@@ -44,6 +44,7 @@ import {
   AwardIcon,
 } from "lucide-react"
 import { useSettingsStore, useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
+import { useBuildEdition } from "@/hooks/use-build-edition"
 import { resolveBuildTimeBibleBrainKey } from "@/lib/bible-brain-provider"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useSettingsDialogStore } from "@/lib/settings-dialog"
@@ -212,6 +213,8 @@ function SpeechSection() {
     whisperModel,
     setWhisperModel,
   } = useSettingsStore()
+  const edition = useBuildEdition()
+  const effectiveProvider = edition.isLite ? "deepgram" : sttProvider
 
   const [keyValue, setKeyValue] = useState(deepgramApiKey ?? "")
   const [saved, setSaved] = useState(false)
@@ -231,8 +234,11 @@ function SpeechSection() {
         </label>
 
         <RadioGroup
-          value={sttProvider}
-          onValueChange={(v) => setSttProvider(v as "deepgram" | "whisper")}
+          value={effectiveProvider}
+          onValueChange={(v) => {
+            if (edition.isLite && v === "whisper") return
+            setSttProvider(v as "deepgram" | "whisper")
+          }}
           className="gap-3"
         >
           {/* Deepgram (cloud) */}
@@ -256,27 +262,47 @@ function SpeechSection() {
 
           {/* Whisper (local) */}
           <label
-            className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-data-[state=checked]:border-primary/50 has-data-[state=checked]:bg-primary/5 has-data-[state=checked]:ring-1 has-data-[state=checked]:ring-primary/20 ${
-              sttProvider !== "whisper" ? "hover:border-muted-foreground/25" : ""
+            className={`flex items-start gap-3 rounded-lg border p-3 transition-colors ${
+              edition.isLite
+                ? "cursor-not-allowed border-border/60 bg-muted/20 opacity-75"
+                : "cursor-pointer has-data-[state=checked]:border-primary/50 has-data-[state=checked]:bg-primary/5 has-data-[state=checked]:ring-1 has-data-[state=checked]:ring-primary/20"
+            } ${
+              !edition.isLite && sttProvider !== "whisper"
+                ? "hover:border-muted-foreground/25"
+                : ""
             }`}
           >
-            <RadioGroupItem value="whisper" className="mt-0.5" />
+            <RadioGroupItem
+              value="whisper"
+              disabled={edition.isLite}
+              className="mt-0.5"
+            />
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-foreground">
-                Local · Offline (Whisper Cascaded AI)
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-foreground">
+                  Local · Offline (Whisper Cascaded AI)
+                </span>
+                {edition.isLite && (
+                  <Badge
+                    variant="outline"
+                    className="border-cyan-500/40 text-[0.55rem] text-cyan-300"
+                  >
+                    Standard GPU Edition Only
+                  </Badge>
+                )}
+              </div>
               <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
-                High-speed dual-engine Whisper Base (142 MB) + Tiny (75 MB).
-                Instant sub-second screen navigation and continuous offline Scripture
-                speech recognition. 100% offline, zero cloud latency.
+                {edition.isLite
+                  ? "Omitted in Lifestone Lite to save 300+ MB of disk/RAM and prevent CPU lag on low-commodity computers. Use Audio Mode, World Mode, or Cloud Deepgram above."
+                  : "High-speed dual-engine Whisper Base (142 MB) + Tiny (75 MB). Instant sub-second screen navigation and continuous offline Scripture speech recognition. 100% offline, zero cloud latency."}
               </p>
             </div>
           </label>
         </RadioGroup>
       </div>
 
-      {/* Whisper model selector — show when whisper is selected */}
-      {sttProvider === "whisper" && (
+      {/* Whisper model selector — show when whisper is selected on Standard */}
+      {effectiveProvider === "whisper" && !edition.isLite && (
         <div className="flex flex-col gap-2">
           <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
             Speech Engine Mode
@@ -333,7 +359,7 @@ function SpeechSection() {
       )}
 
       {/* Deepgram settings — show when deepgram is selected */}
-      {sttProvider === "deepgram" && (
+      {effectiveProvider === "deepgram" && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">

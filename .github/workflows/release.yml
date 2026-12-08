@@ -113,8 +113,24 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Spanish Bible (NTBT) & Hymnal Edition'
-          releaseBody: '🇪🇸 New in v__VERSION__: Spanish Nueva Traducción BibliaTodo (NTBT) bundled 100% offline with Spanish scripture reference detection (Juan 3:16, Salmos 23, Génesis 1:1), 2,937 Church Hymns, and Plug-and-Play HDMI Auto-Detection. Download your installer below.'
+          releaseName: 'Lifestone v__VERSION__ — Motion Video Themes, World & Audio Mode + Smart Delta Updater'
+          releaseBody: '🎬 New in v__VERSION__: Motion Video Theme Backgrounds (looping, uncropped, dimmed behind Scripture overlays), World Mode (438 cleared offline regional Bibles), Audio Mode (synchronized voice Scripture), Lifestone Lite full feature parity for low-spec PCs, and ~30 MB Smart In-App Delta Updates.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Build & Upload Windows Smart-Update Delta Package
+        if: matrix.platform == 'windows-latest' && matrix.is_lite == 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+        shell: bash
+        run: |
+          bun run tauri build --config src-tauri/tauri.windows-smart-update.conf.json --bundles nsis
+          VER=$(node -p "require('./package.json').version")
+          SRC_EXE="src-tauri/target/release/bundle/nsis/Lifestone_${VER}_x64-setup.exe"
+          SMART_EXE="src-tauri/target/release/bundle/nsis/Lifestone_${VER}_x64-smart-update.exe"
+          if [ -f "$SRC_EXE" ]; then
+            cp "$SRC_EXE" "$SMART_EXE"
+            gh release upload "v${VER}" "$SMART_EXE" --clobber
+          fi

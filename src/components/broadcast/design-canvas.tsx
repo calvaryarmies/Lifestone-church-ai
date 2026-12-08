@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, useCallback } from "react"
 import * as fabric from "fabric"
 import { useBroadcastStore } from "@/stores"
 import { renderVerse } from "@/lib/verse-renderer"
+import {
+  acquireThemeVideo,
+  type ThemeVideoHandle,
+} from "@/lib/theme-video-pool"
 import { Button } from "@/components/ui/button"
 import {
   SearchIcon,
@@ -28,6 +32,8 @@ export function DesignCanvas() {
   const rafIdRef = useRef<number | null>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const imageRequestsRef = useRef<Map<string, Promise<HTMLImageElement>>>(new Map())
+  const themeVideoRef = useRef<ThemeVideoHandle | null>(null)
+  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const objectsRef = useRef<{
     workspace: fabric.Rect | null
     referenceRegion: fabric.Rect | null
@@ -48,7 +54,10 @@ export function DesignCanvas() {
       objectsRef,
       canvas,
       imageCacheRef.current,
-      imageRequestsRef.current
+      imageRequestsRef.current,
+      undefined,
+      themeVideoRef.current?.getElement() ?? null,
+      offscreenCanvasRef
     )
   }, [])
 
@@ -224,12 +233,78 @@ export function DesignCanvas() {
             objectsRef,
             currentCanvas,
             imageCacheRef.current,
-            imageRequestsRef.current
+            imageRequestsRef.current,
+            undefined,
+            themeVideoRef.current?.getElement() ?? null,
+            offscreenCanvasRef
           )
-        }
+        },
+        themeVideoRef.current?.getElement() ?? null,
+        offscreenCanvasRef
       )
     })
   }, [draftTheme])
+
+  const draftVideoUrl =
+    draftTheme?.background.type === "video" && draftTheme.background.video?.url
+      ? draftTheme.background.video.url
+      : ""
+  const draftVideoLoop = draftTheme?.background.video?.loop ?? true
+
+  useEffect(() => {
+    if (!draftVideoUrl) {
+      themeVideoRef.current?.release()
+      themeVideoRef.current = null
+      return
+    }
+
+    const handle = acquireThemeVideo(draftVideoUrl, {
+      loop: draftVideoLoop,
+      muted: true,
+      controlAudio: false,
+      onReady: () => {
+        resyncLatestTheme()
+      },
+    })
+    themeVideoRef.current = handle
+
+    let animRaf = 0
+    let lastTick = 0
+    const tick = (now: number) => {
+      if (now - lastTick >= 42) {
+        lastTick = now
+        const ws = objectsRef.current.workspace
+        const canvas = fabricRef.current
+        const currentTheme = latestThemeRef.current
+        const vid = handle.getElement()
+        if (ws && canvas && currentTheme && vid) {
+          const { bitmap } = renderThemeBitmap(
+            currentTheme,
+            imageCacheRef.current,
+            vid,
+            offscreenCanvasRef
+          )
+          ws.set({
+            fill: new fabric.Pattern({
+              source: bitmap,
+              repeat: "no-repeat",
+            }),
+          })
+          canvas.requestRenderAll()
+        }
+      }
+      animRaf = requestAnimationFrame(tick)
+    }
+    animRaf = requestAnimationFrame(tick)
+
+    return () => {
+      cancelAnimationFrame(animRaf)
+      handle.release()
+      if (themeVideoRef.current === handle) {
+        themeVideoRef.current = null
+      }
+    }
+  }, [draftVideoUrl, draftVideoLoop, resyncLatestTheme])
 
   useEffect(() => {
     const refRegion = objectsRef.current.referenceRegion
@@ -335,7 +410,9 @@ async function syncThemeToCanvas(
   canvas: fabric.Canvas,
   imageCache: Map<string, HTMLImageElement>,
   imageRequests: Map<string, Promise<HTMLImageElement>>,
-  onImageReady?: () => void
+  onImageReady?: () => void,
+  videoElement?: HTMLVideoElement | null,
+  offscreenCanvasRef?: React.MutableRefObject<HTMLCanvasElement | null>
 ) {
   const ws = objectsRef.current.workspace
   const refRegion = objectsRef.current.referenceRegion
@@ -354,7 +431,12 @@ async function syncThemeToCanvas(
     }
   }
 
-  const { bitmap, metrics } = renderThemeBitmap(theme, imageCache)
+  const { bitmap, metrics } = renderThemeBitmap(
+    theme,
+    imageCache,
+    videoElement,
+    offscreenCanvasRef
+  )
   ws.set({
     fill: new fabric.Pattern({
       source: bitmap,
@@ -503,14 +585,25 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 function renderThemeBitmap(
   theme: BroadcastTheme,
-  imageCache: Map<string, HTMLImageElement>
+  imageCache: Map<string, HTMLImageElement>,
+  videoElement?: HTMLVideoElement | null,
+  offscreenCanvasRef?: React.MutableRefObject<HTMLCanvasElement | null>
 ): { bitmap: HTMLCanvasElement; metrics: ReturnType<typeof renderVerse> } {
-  const offscreen = document.createElement("canvas")
-  offscreen.width = WS_WIDTH
-  offscreen.height = WS_HEIGHT
+  let offscreen = offscreenCanvasRef?.current ?? null
+  if (!offscreen) {
+    offscreen = document.createElement("canvas")
+    if (offscreenCanvasRef) {
+      offscreenCanvasRef.current = offscreen
+    }
+  }
+  if (offscreen.width !== WS_WIDTH) offscreen.width = WS_WIDTH
+  if (offscreen.height !== WS_HEIGHT) offscreen.height = WS_HEIGHT
   const ctx = offscreen.getContext("2d")
   if (!ctx) return { bitmap: offscreen, metrics: null }
 
-  const metrics = renderVerse(ctx, theme, DESIGNER_SAMPLE_VERSE, { imageCache })
+  const metrics = renderVerse(ctx, theme, DESIGNER_SAMPLE_VERSE, {
+    imageCache,
+    videoElement,
+  })
   return { bitmap: offscreen, metrics }
 }

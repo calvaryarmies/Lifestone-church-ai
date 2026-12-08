@@ -133,6 +133,7 @@ pub fn run() {
             commands::broadcast::push_to_ppt,
             commands::broadcast::clear_ppt_verse,
             commands::broadcast::get_ppt_status,
+            commands::broadcast::import_theme_background_video,
             commands::remote::start_osc,
             commands::remote::stop_osc,
             commands::remote::get_osc_status,
@@ -156,6 +157,10 @@ pub fn run() {
             commands::world::world_accept_import_pack,
             commands::world::world_reject_import_preview,
             commands::world::world_delete_pack,
+            commands::updater::get_build_edition,
+            commands::updater::start_smart_update_download,
+            commands::updater::cancel_smart_update_download,
+            commands::updater::apply_smart_update,
             open_external_url,
         ])
         .setup(|app| {
@@ -214,6 +219,21 @@ pub fn run() {
                 }
             }
 
+            // Asynchronously preserve bundled AI models into the persistent AI Model Vault
+            // so future ~30 MB Smart In-App Updates don't need to re-download 300+ MB of AI weights.
+            {
+                let vault_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let (ready, saved_bytes) = commands::updater::sync_ai_models_to_vault(&vault_handle);
+                    if ready && saved_bytes > 0 {
+                        log::info!(
+                            "[UPDATER] AI Model Vault synchronized ({:.1} MB preserved for lightweight Smart Updates)",
+                            saved_bytes as f64 / 1_048_576.0
+                        );
+                    }
+                });
+            }
+
             #[cfg(feature = "onnx")]
             let base_dir = app
                 .path()
@@ -229,6 +249,9 @@ pub fn run() {
                 if minilm.exists() {
                     log::info!("[ONNX] Using MiniLM embedding model: {}", minilm.display());
                     minilm
+                } else if let Some(vault_minilm) = commands::updater::resolve_vaulted_onnx_model(app.handle()) {
+                    log::info!("[ONNX] Using vaulted MiniLM embedding model: {}", vault_minilm.display());
+                    vault_minilm
                 } else {
                     let int8 = base_dir.join("models/qwen3-embedding-0.6b-int8/model_quantized.onnx");
                     let fp32 = base_dir.join("models/qwen3-embedding-0.6b/model.onnx");

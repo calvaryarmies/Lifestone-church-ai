@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react"
 import { toast } from "sonner"
+import { fetchBuildEdition } from "./use-build-edition"
 
 export interface GpuInfo {
   hasGpu: boolean
@@ -157,17 +158,27 @@ export function useGpuInfo() {
         // non-fatal
       }
 
-      if (gpuInfo.hasGpu) {
-        toast("⚡ yay! there GPU lets fly", {
-          description: `${gpuInfo.gpuName} detected. Real-time AI voice recognition and Scripture detection running at maximum performance!`,
-          duration: 6500,
-        })
-      } else {
-        toast("💡 i notice there is no GPU here, well the ai voice recognition will still work but expect it to have some delay", {
-          description: `Active adapter: ${gpuInfo.gpuName}. Lifestone is running in CPU-optimized mode with a slight buffer for sermon transcription.`,
-          duration: 8500,
-        })
-      }
+      void fetchBuildEdition().then((ed) => {
+        if (ed.edition === "lite" || !ed.hasLocalWhisper) {
+          toast("🪶 Lifestone Lite Ready — Ultra-Light Performance Mode", {
+            description: `Active display: ${gpuInfo.gpuName}. Optimized for low-spec PCs with full Projection, Motion Video Themes, World Mode & Audio Mode!`,
+            duration: 6500,
+          })
+          return
+        }
+
+        if (gpuInfo.hasGpu) {
+          toast("⚡ yay! there GPU lets fly", {
+            description: `${gpuInfo.gpuName} detected. Real-time AI voice recognition and Scripture detection running at maximum performance!`,
+            duration: 6500,
+          })
+        } else {
+          toast("💡 i notice there is no GPU here, well the ai voice recognition will still work but expect it to have some delay", {
+            description: `Active adapter: ${gpuInfo.gpuName}. Lifestone is running in CPU-optimized mode with a slight buffer for sermon transcription.`,
+            duration: 8500,
+          })
+        }
+      })
     },
     [gpuInfo]
   )

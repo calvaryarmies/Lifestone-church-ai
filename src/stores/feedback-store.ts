@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import { toast } from "sonner"
+import { compareVersions, normalizeVersion } from "@/lib/semver"
 import { detectGpuSpecs } from "@/hooks/use-gpu-info"
 import {
   getOrCreateCryptoIdentity,
@@ -375,7 +376,7 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
     const osInfo = detectMachineOs()
     const diagnostics: NodeDiagnostics | undefined = includeDiagnostics
       ? {
-          appVersion: "1.2.0",
+          appVersion: "1.3.0",
           gpuName: gpu.gpuName,
           hasGpu: gpu.hasGpu,
           performanceTier: gpu.performanceTier,
@@ -471,9 +472,16 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
         if (data.messages && Array.isArray(data.messages)) {
           const currentMessages = get().messages
           const existingIds = new Set(currentMessages.map((m) => m.id))
-          const incomingDeveloperMsgs = data.messages.filter(
-            (m) => m.sender === "developer" && !existingIds.has(m.id)
-          )
+          const incomingDeveloperMsgs = data.messages.filter((m) => {
+            if (m.sender !== "developer" || existingIds.has(m.id)) return false
+            if (m.isUpdateNotice && m.releaseVersion) {
+              const targetVer = normalizeVersion(m.releaseVersion)
+              if (targetVer && compareVersions(targetVer, "1.3.0") <= 0) {
+                return false
+              }
+            }
+            return true
+          })
 
           if (incomingDeveloperMsgs.length > 0) {
             const isOpen = get().isDialogOpen
@@ -575,7 +583,7 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
           ip: currentProfile.ip,
           latitude: currentProfile.latitude,
           longitude: currentProfile.longitude,
-          appVersion: "1.2.0",
+          appVersion: "1.3.0",
           osPlatform: detectMachineOs().label,
           hasGpu: gpu.hasGpu,
           gpuName: gpu.gpuName,

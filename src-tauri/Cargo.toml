@@ -28,7 +28,7 @@ missing_panics_doc = "allow"
 
 [package]
 name = "lifestone"
-version = "1.2.0"
+version = "1.3.0"
 description = "Lifestone - Real-Time AI Bible Verse Detection"
 authors = ["WHITE HORSE media"]
 license = "MIT"
@@ -80,7 +80,7 @@ default = ["whisper", "onnx", "vector-search"]
 whisper = ["lifestone-stt/whisper"]
 onnx = ["lifestone-detection/onnx"]
 vector-search = ["lifestone-detection/vector-search"]
-lite = ["whisper"]
+lite = []
 
 [lints]
 workspace = true

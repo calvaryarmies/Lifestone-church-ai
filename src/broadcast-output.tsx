@@ -6,6 +6,10 @@ import { readFile } from "@tauri-apps/plugin-fs"
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { emit, emitTo, listen } from "@tauri-apps/api/event"
 import { renderVerse } from "@/lib/verse-renderer"
+import {
+  acquireThemeVideo,
+  type ThemeVideoHandle,
+} from "@/lib/theme-video-pool"
 import type { BroadcastTheme, VerseRenderData, MediaItem } from "@/types/broadcast"
 import type { NdiConfigEventPayload, NdiFrameRequest } from "@/types"
 
@@ -238,6 +242,8 @@ export function BroadcastCanvas() {
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const currentMediaRef = useRef<MediaItem | null>(null)
+  const themeVideoRef = useRef<ThemeVideoHandle | null>(null)
+  const [themeVideoReady, setThemeVideoReady] = useState(false)
 
   useEffect(() => {
     currentMediaRef.current = currentMedia
@@ -321,8 +327,8 @@ export function BroadcastCanvas() {
     const h = container.clientHeight
     if (w === 0 || h === 0) return
 
-    canvas.width = w
-    canvas.height = h
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
     ctx.clearRect(0, 0, w, h)
 
     const payload = latestData.current
@@ -339,6 +345,7 @@ export function BroadcastCanvas() {
       renderVerse(ctx, theme, verse, {
         scale,
         imageCache: imageCacheRef.current,
+        videoElement: themeVideoRef.current?.getElement() ?? null,
       })
     }
   }, [currentMedia])
@@ -410,6 +417,86 @@ export function BroadcastCanvas() {
     setTimeout(() => void pushNdiFrame(), 150)
     setTimeout(() => void pushNdiFrame(), 300)
   }, [pushNdiFrame])
+
+  const themeVideoUrl =
+    !currentMedia &&
+    activeTheme?.background.type === "video" &&
+    activeTheme.background.video?.url
+      ? activeTheme.background.video.url
+      : ""
+  const themeVideoLoop = activeTheme?.background.video?.loop ?? true
+  const themeVideoMuted = activeTheme?.background.video?.muted ?? true
+
+  useEffect(() => {
+    if (!themeVideoUrl) {
+      themeVideoRef.current?.release()
+      themeVideoRef.current = null
+      setThemeVideoReady(false)
+      return
+    }
+
+    const handle = acquireThemeVideo(themeVideoUrl, {
+      loop: themeVideoLoop,
+      muted: themeVideoMuted,
+      controlAudio: true,
+      onReady: () => {
+        setThemeVideoReady(true)
+        draw()
+        pushNdiBurst()
+      },
+    })
+    themeVideoRef.current = handle
+    if (handle.isReady()) {
+      setThemeVideoReady(true)
+    }
+
+    return () => {
+      handle.release()
+      if (themeVideoRef.current === handle) {
+        themeVideoRef.current = null
+      }
+    }
+  }, [themeVideoUrl, themeVideoLoop, themeVideoMuted, draw, pushNdiBurst])
+
+  useEffect(() => {
+    themeVideoRef.current?.syncPlayback({
+      loop: themeVideoLoop,
+      muted: themeVideoMuted,
+      controlAudio: true,
+    })
+  }, [themeVideoLoop, themeVideoMuted])
+
+  // Theme Background Video render tick (draws dimmed looping video + overlaid live Scripture)
+  useEffect(() => {
+    if (!activeVerse || currentMedia || !themeVideoUrl || !themeVideoReady) {
+      return
+    }
+
+    let rafId: number
+    let lastDraw = 0
+    const tick = (now: number) => {
+      if (now - lastDraw >= 33) {
+        lastDraw = now
+        draw()
+        if (
+          ndiConfigRef.current.active &&
+          Date.now() - lastPushRef.current >= 50
+        ) {
+          void pushNdiFrame()
+        }
+      }
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [
+    activeVerse,
+    currentMedia,
+    themeVideoUrl,
+    themeVideoReady,
+    draw,
+    pushNdiFrame,
+  ])
 
   // Video render tick
   useEffect(() => {
