@@ -53,21 +53,12 @@ pub fn to_result(state: &AppState, merged: &MergedDetection) -> DetectionResult 
     let vr = &merged.detection.verse_ref;
     let vid = merged.detection.verse_id;
 
-    let resolved = state.bible_db.as_ref().and_then(|db| {
-        // Try verse_id first (vector-based semantic detections)
-        if let Some(id) = vid {
-            if let Ok(Some(v)) = db.get_verse_by_id(id) {
-                return Some(v);
-            }
-        }
-        // Fall back to book/chapter/verse lookup (direct + FTS5 detections)
-        if vr.book_number > 0 && vr.chapter > 0 && vr.verse_start > 0 {
-            if let Ok(Some(v)) = db.get_verse(state.active_translation_id, vr.book_number, vr.chapter, vr.verse_start) {
-                return Some(v);
-            }
-        }
-        None
-    });
+    let resolved = state.resolve_verse_in_active_mode(
+        vr.book_number,
+        vr.chapter,
+        vr.verse_start,
+        vid,
+    );
 
     let (reference, verse_text, book_name, book_number, chapter, verse) = match resolved {
         Some(v) => {
@@ -179,7 +170,17 @@ pub fn semantic_search(
         .into_iter()
         .filter_map(|(verse_id, similarity)| {
             if let Some(ref db) = app_state.bible_db {
-                if let Ok(Some(v)) = db.get_verse_by_id(verse_id) {
+                if let Ok(Some(base_v)) = db.get_verse_by_id(verse_id) {
+                    let v = if app_state.is_world_mode() {
+                        app_state.resolve_verse_in_active_mode(
+                            base_v.book_number,
+                            base_v.chapter,
+                            base_v.verse,
+                            None,
+                        )?
+                    } else {
+                        base_v
+                    };
                     return Some(SemanticSearchResult {
                         verse_ref: format!("{} {}:{}", v.book_name, v.chapter, v.verse),
                         verse_text: v.text,
@@ -210,12 +211,12 @@ pub fn semantic_search(
                 if similarity < FTS5_MIN_CONFIDENCE {
                     break;
                 }
-                // Resolve to active translation text
-                if let Ok(Some(v)) = db.get_verse(
-                    app_state.active_translation_id,
+                // Resolve to active translation text (supports both Default Lifestone & World Mode packs)
+                if let Some(v) = app_state.resolve_verse_in_active_mode(
                     fts.book_number,
                     fts.chapter,
                     fts.verse,
+                    None,
                 ) {
                     results.push(SemanticSearchResult {
                         verse_ref: format!("{} {}:{}", v.book_name, v.chapter, v.verse),
@@ -263,4 +264,59 @@ pub fn stop_reading_mode(
     let mut rm = state.lock().map_err(|e| e.to_string())?;
     rm.deactivate();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lifestone_bible::{BibleDb, WorldPackDb};
+    use lifestone_detection::{Detection, DetectionSource, VerseRef};
+    use std::path::Path;
+
+    #[test]
+    fn english_spoken_reference_maps_to_world_pack_or_kjv_cleanly() {
+        let mut state = AppState::new();
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        state.bible_db = Some(BibleDb::open(&repo_root.join("data/lifestone.db")).unwrap());
+
+        let yor_path = repo_root.join("world-catalog/packs/yor-open.sqlite");
+        if yor_path.is_file() {
+            let yor = WorldPackDb::open_validated(&yor_path).unwrap();
+            let yor_id = yor.manifest.id.clone();
+            state.insert_world_pack(yor);
+            state.active_world_pack_id = Some(yor_id);
+        }
+
+        let merged = MergedDetection {
+            detection: Detection {
+                verse_ref: VerseRef {
+                    book_number: 43,
+                    book_name: "John".to_string(),
+                    chapter: 3,
+                    verse_start: 16,
+                    verse_end: None,
+                },
+                verse_id: Some(26137), // Semantic KJV verse_id should be ignored in World Mode
+                confidence: 0.96,
+                source: DetectionSource::DirectReference,
+                transcript_snippet: "open to John 3:16".to_string(),
+                detected_at: 1_000,
+                is_chapter_only: false,
+            },
+            auto_queued: true,
+        };
+
+        // Default Mode resolves KJV
+        let default_res = to_result(&state, &merged);
+        assert_eq!(default_res.book_number, 43);
+        assert!(!default_res.verse_text.is_empty());
+
+        if state.active_world_pack_id.is_some() {
+            state.world_mode_enabled = true;
+            let world_res = to_result(&state, &merged);
+            assert_eq!(world_res.book_name, "Johanu");
+            assert_eq!(world_res.verse_ref, "Johanu 3:16");
+            assert!(world_res.verse_text.contains("Ọlọ́run"));
+        }
+    }
 }

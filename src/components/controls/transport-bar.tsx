@@ -16,9 +16,18 @@ import {
   MessageSquareHeartIcon,
   ZapIcon,
   CpuIcon,
+  FeatherIcon,
+  DownloadIcon,
+  FolderArchiveIcon,
+  GlobeIcon,
+  AwardIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SettingsDialog } from "@/components/settings-dialog"
+import { CreditsDialog } from "@/components/credits-dialog"
+import { useCreditsDialogStore } from "@/lib/credits-dialog-store"
+import { WorldModePicker } from "@/components/world-mode-picker"
+import { AudioModeConsole, AudioModeHeaderControl } from "@/components/audio-mode-console"
 import { HymnConsole } from "@/components/hymn-console"
 import { UpdateDialog } from "@/components/update-dialog"
 import { FeedbackDialog } from "@/components/feedback-dialog"
@@ -32,12 +41,68 @@ import {
   useHymnStore,
   useUpdateStore,
   useFeedbackStore,
+  useSessionStore,
+  useWorldStore,
 } from "@/stores"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useTheme } from "@/components/theme-provider"
 import { useHdmiMonitor } from "@/hooks/use-hdmi-monitor"
 import { useGpuInfo } from "@/hooks/use-gpu-info"
+import { useBuildEdition } from "@/hooks/use-build-edition"
+import { formatMegabytes } from "@/stores/update-store"
 import { cn } from "@/lib/utils"
+
+function WorldModeToggleButton() {
+  const enabled = useWorldStore((s) => s.enabled)
+  const language = useWorldStore((s) => s.language)
+  const country = useWorldStore((s) => s.country)
+  const activePackId = useWorldStore((s) => s.activePackId)
+  const installedPacks = useWorldStore((s) => s.installedPacks)
+  const activePack = installedPacks.find((p) => p.id === activePackId) ?? null
+
+  const summaryLabel = activePack
+    ? `${country ? `${country} · ` : ""}${activePack.abbreviation}`
+    : language
+    ? `${country ? `${country} · ` : ""}${language.toUpperCase()}`
+    : "Choose Language"
+
+  return (
+    <div data-tour="world-mode-toggle" className="flex items-center gap-1">
+      <Button
+        variant={enabled ? "secondary" : "ghost"}
+        size="xs"
+        aria-pressed={enabled}
+        onClick={() => void useWorldStore.getState().toggleWorldMode()}
+        title={
+          enabled
+            ? "World Mode active — click to return safely to Normal Lifestone (your downloaded packs stay saved offline)"
+            : "Open World Mode — choose your country/language, download & unwrap offline Bible packs"
+        }
+        className={cn(
+          "h-6 gap-1 px-2 text-[0.65rem] font-medium transition-colors motion-reduce:transition-none",
+          enabled
+            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+            : "border border-transparent text-muted-foreground hover:border-border/70 hover:text-foreground"
+        )}
+      >
+        <GlobeIcon className="size-3" />
+        <span>{enabled ? "World ON" : "World"}</span>
+      </Button>
+
+      {enabled && (
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={() => useWorldStore.getState().setPickerOpen(true)}
+          title="Open World Mode picker — switch country/language, download or import offline packs"
+          className="h-6 border-emerald-500/30 bg-emerald-500/5 px-1.5 font-mono text-[0.625rem] text-emerald-300 hover:bg-emerald-500/15"
+        >
+          {summaryLabel}
+        </Button>
+      )}
+    </div>
+  )
+}
 
 export function TransportBar() {
   const { theme, setTheme } = useTheme()
@@ -47,9 +112,14 @@ export function TransportBar() {
   const activeStanzaId = useHymnStore((s) => s.activeStanzaId)
   const hasUpdate = useUpdateStore((s) => s.hasUpdate)
   const latestRelease = useUpdateStore((s) => s.latestRelease)
+  const smartPlan = useUpdateStore((s) => s.smartPlan)
+  const downloadStatus = useUpdateStore((s) => s.downloadStatus)
+  const downloadPercent = useUpdateStore((s) => s.downloadPercent)
+  const edition = useBuildEdition()
   const unreadFeedbackCount = useFeedbackStore((s) => s.unreadCount)
   const feedbackProfile = useFeedbackStore((s) => s.profile)
   const setFeedbackDialogOpen = useFeedbackStore((s) => s.setDialogOpen)
+  const activeSession = useSessionStore((s) => s.activeSession)
 
   const [broadcastOpen, setBroadcastOpen] = useState(false)
   const [projectorOpen, setProjectorOpen] = useState(false)
@@ -59,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_ntbt_announcement_seen_v1_2_0") === "true"
+      return localStorage.getItem("lifestone_v1_3_0_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -67,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_ntbt_announcement_seen_v1_2_0", "true")
+      localStorage.setItem("lifestone_v1_3_0_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -92,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🇪🇸 v1.2.0 Update: New Spanish Bible Translation (NTBT) in Town!", {
+        toast("🎬 v1.3.0 Update: Motion Video Themes, World & Audio Mode!", {
           description:
-            "¡Nueva Traducción BibliaTodo (NTBT) is now bundled 100% offline! Switch to NTBT anytime in the translation toggle, alongside 2,900+ hymns & HDMI auto-detect.",
+            "Design looping dimmed video themes behind Scripture overlays, explore 438 offline World Bibles & Audio Mode, and enjoy ~30 MB Smart In-App Updates!",
           action: {
             label: "What's New",
             onClick: () => {
@@ -111,21 +181,36 @@ export function TransportBar() {
 
   const hdmiState = useHdmiMonitor()
 
-  // Notify user whenever an HDMI cable is plugged in
+  // Notify user whenever an HDMI cable is plugged in (Extended OR Windows Duplicate mode)
   useEffect(() => {
     if (hdmiState.hdmiDetected) {
-      toast("🔌 HDMI Cable Connected!", {
-        description: `${hdmiState.monitors.length} display(s) detected. Accept connection to select your projector screen.`,
-        action: {
-          label: "Accept HDMI",
-          onClick: () => {
-            setBannerVisible(true)
+      if (hdmiState.isDuplicateMode) {
+        toast("🔌 HDMI Cable Connected (Mirror Mode Detected)!", {
+          description:
+            "Windows defaulted your HDMI cable to 'Duplicate' mode (mirroring your whole screen). Click to switch to Extend mode for clean projection!",
+          action: {
+            label: "Extend & Project",
+            onClick: () => {
+              setBannerVisible(true)
+              void hdmiState.switchToExtendMode()
+            },
           },
-        },
-        duration: 8000,
-      })
+          duration: 10000,
+        })
+      } else {
+        toast("🔌 HDMI Cable Connected!", {
+          description: `${hdmiState.monitors.length} display(s) detected. Accept connection to select your projector screen.`,
+          action: {
+            label: "Accept HDMI",
+            onClick: () => {
+              setBannerVisible(true)
+            },
+          },
+          duration: 8000,
+        })
+      }
     }
-  }, [hdmiState.hdmiDetected, hdmiState.monitors.length])
+  }, [hdmiState.hdmiDetected, hdmiState.isDuplicateMode, hdmiState.monitors.length, hdmiState.switchToExtendMode])
 
   // Show banner whenever HDMI is detected, projector is active, or user toggles banner
   const showBanner = hdmiState.hdmiDetected || projectorOpen || bannerVisible
@@ -176,7 +261,7 @@ export function TransportBar() {
         data-slot="transport-bar"
         className="flex h-14 items-center justify-between px-3"
       >
-        {/* Left: Logo + Plan Badge + Hardware GPU Indicator */}
+        {/* Left: Logo + Plan Badge + World Mode Toggle + Hardware GPU Indicator */}
         <div className="flex items-center gap-2.5">
           <span className="text-sm font-semibold tracking-tight text-foreground">
             Lifestone
@@ -184,6 +269,22 @@ export function TransportBar() {
           <Badge variant="outline" className="text-[0.5625rem] uppercase">
             Free
           </Badge>
+          {edition.isLite && (
+            <Badge
+              variant="outline"
+              className="gap-1 border-cyan-500/40 bg-cyan-500/10 text-[0.5625rem] font-semibold uppercase text-cyan-300"
+              title="Lifestone Lite Edition — Full worship projection, World Mode, Audio Mode & Motion Video Themes without heavy local GPU AI bloat"
+            >
+              <FeatherIcon className="size-2.5" />
+              Lite
+            </Badge>
+          )}
+
+          {/* Optional World Mode toggle (OFF = unchanged default Lifestone) */}
+          <WorldModeToggleButton />
+
+          {/* Optional Online Audio Mode control (OFF = zero network calls) */}
+          <AudioModeHeaderControl />
 
           {/* Hardware GPU / CPU Status Badge */}
           <button
@@ -329,38 +430,95 @@ export function TransportBar() {
           </Button>
           <ThemeDesigner />
 
-          {/* Release Notification Bell with Persistent Notification Badge */}
-          <div className="relative flex items-center">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={
-                hasUpdate
-                  ? `New update available: v${latestRelease?.version}`
-                  : !hasSeenHymnNotification
-                  ? "v1.2.0 New Feature: Spanish Bible Translation (NTBT) Available!"
-                  : "Notifications & Updates"
-              }
-              onClick={() => {
-                dismissHymnNotification()
-                useUpdateStore.getState().openDialog()
-              }}
-            >
-              <BellIcon className="size-3.5" />
-            </Button>
-            {(hasUpdate || !hasSeenHymnNotification) && (
-              <span
+          {/* Service Sessions (Save to Desktop / Resume Dated Folder) */}
+          <Button
+            variant="outline"
+            size="sm"
+            data-tour="sessions-button"
+            className="h-7 gap-1.5 px-2.5 text-xs border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+            title={
+              activeSession
+                ? `Active Session: ${activeSession.name} (${activeSession.dateLabel}) — Click to Save or Switch`
+                : "Save or Resume Service Sessions (Desktop/Lifestone Sessions)"
+            }
+            onClick={() => useSessionStore.getState().openDialog("manage")}
+          >
+            <FolderArchiveIcon className="size-3.5" />
+            <span className="hidden xl:inline max-w-[110px] truncate">
+              {activeSession ? activeSession.name : "Sessions"}
+            </span>
+          </Button>
+
+          {/* Release Notification Bell + Smart Update Action Pill */}
+          <div className="relative flex items-center gap-1">
+            {hasUpdate && (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  dismissHymnNotification()
+                  useUpdateStore.getState().openDialog()
+                }}
+                title={
+                  downloadStatus === "ready-to-install"
+                    ? `v${latestRelease?.version} downloaded — click to Install & Restart`
+                    : downloadStatus === "downloading"
+                      ? `Downloading Smart Update (${Math.round(downloadPercent)}%)`
+                      : `Smart Update v${latestRelease?.version} available`
+                }
                 className={cn(
-                  "pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-card animate-pulse",
-                  hasUpdate ? "bg-rose-500" : "bg-cyan-400"
+                  "h-7 gap-1 px-2 text-[0.65rem] font-semibold",
+                  downloadStatus === "ready-to-install"
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                    : downloadStatus === "downloading"
+                      ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+                      : "border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
                 )}
+              >
+                <DownloadIcon className="size-3" />
+                <span>
+                  {downloadStatus === "ready-to-install"
+                    ? "Ready · Restart"
+                    : downloadStatus === "downloading"
+                      ? `Updating ${Math.round(downloadPercent)}%`
+                      : smartPlan
+                        ? `Update · ${formatMegabytes(smartPlan.asset.size)}`
+                        : `Update v${latestRelease?.version}`}
+                </span>
+              </Button>
+            )}
+            <div className="relative flex items-center">
+              <Button
+                variant="ghost"
+                size="icon-sm"
                 title={
                   hasUpdate
-                    ? `New release available: v${latestRelease?.version}`
-                    : "v1.2.0 New feature: Spanish Bible (NTBT) & Hymnal"
+                    ? `New update available: v${latestRelease?.version}`
+                    : !hasSeenHymnNotification
+                    ? "v1.3.0 New Features: Motion Video Themes, World Mode & Smart Updates!"
+                    : "Notifications & Updates"
                 }
-              />
-            )}
+                onClick={() => {
+                  dismissHymnNotification()
+                  useUpdateStore.getState().openDialog()
+                }}
+              >
+                <BellIcon className="size-3.5" />
+              </Button>
+              {(hasUpdate || !hasSeenHymnNotification) && (
+                <span
+                  className={cn(
+                    "pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-card animate-pulse",
+                    hasUpdate ? "bg-rose-500" : "bg-cyan-400"
+                  )}
+                  title={
+                    hasUpdate
+                      ? `New release available: v${latestRelease?.version}`
+                      : "v1.3.0 New features: Motion Video Themes, World Mode & Smart Updates"
+                  }
+                />
+              )}
+            </div>
           </div>
 
           {/* ── Top Corner "Talk to the Developer" Button ── */}
@@ -388,9 +546,23 @@ export function TransportBar() {
             )}
           </div>
 
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-tour="credits-button"
+            title="About Lifestone — Credits, Permissions & Licences"
+            aria-label="About Lifestone — Credits, Permissions & Licences"
+            onClick={() => useCreditsDialogStore.getState().openCredits()}
+          >
+            <AwardIcon className="size-3.5" />
+          </Button>
+
           <UpdateDialog />
           <FeedbackDialog screenCount={hdmiState.monitors.length || 1} />
           <SettingsDialog />
+          <CreditsDialog />
+          <WorldModePicker />
+          <AudioModeConsole />
           <HymnConsole />
         </div>
       </div>

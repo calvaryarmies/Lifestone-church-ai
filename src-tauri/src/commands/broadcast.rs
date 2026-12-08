@@ -28,6 +28,87 @@ pub struct MonitorInfo {
     pub height: u32,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HdmiDisplayDiagnostics {
+    pub logical_monitor_count: usize,
+    pub physical_display_count: usize,
+    pub is_duplicate_mode: bool,
+}
+
+#[cfg(target_os = "windows")]
+fn count_windows_active_physical_displays() -> Option<usize> {
+    const QDC_ONLY_ACTIVE_PATHS: u32 = 0x0000_0002;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDisplayConfigBufferSizes(
+            flags: u32,
+            num_path_array_elements: *mut u32,
+            num_mode_info_array_elements: *mut u32,
+        ) -> i32;
+    }
+
+    let mut num_paths: u32 = 0;
+    let mut num_modes: u32 = 0;
+    // SAFETY: Stack pointers are valid for the duration of the synchronous Win32 query.
+    let rc = unsafe {
+        GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut num_paths, &mut num_modes)
+    };
+    if rc == 0 {
+        Some(num_paths as usize)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn count_windows_active_physical_displays() -> Option<usize> {
+    None
+}
+
+#[tauri::command]
+pub fn get_hdmi_display_diagnostics(
+    app: tauri::AppHandle,
+) -> Result<HdmiDisplayDiagnostics, String> {
+    let logical_monitor_count = app.available_monitors().map_err(|e| e.to_string())?.len();
+    let physical_display_count =
+        count_windows_active_physical_displays().unwrap_or(logical_monitor_count);
+    let is_duplicate_mode =
+        physical_display_count > logical_monitor_count && logical_monitor_count <= 1;
+
+    Ok(HdmiDisplayDiagnostics {
+        logical_monitor_count,
+        physical_display_count,
+        is_duplicate_mode,
+    })
+}
+
+#[tauri::command]
+pub fn set_windows_display_extend_mode() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        let display_switch = std::path::PathBuf::from(system_root)
+            .join("System32")
+            .join("DisplaySwitch.exe");
+
+        std::process::Command::new(display_switch)
+            .arg("/extend")
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to launch DisplaySwitch.exe /extend: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Automatic Extend display switching is only supported on Windows.".to_string())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NdiFrameRequest {
@@ -90,26 +171,37 @@ pub fn open_broadcast_window(
     let pos = monitor.position();
     let size = monitor.size();
 
-    // If window already exists (e.g. hidden for NDI), reuse it
+    // If window already exists (e.g. hidden for NDI), exit fullscreen before moving across monitors,
+    // place inside target monitor bounds, show on that monitor first, then enter fullscreen so Windows
+    // never fullscreens onto Primary Monitor 0 by mistake.
     if let Some(window) = app.get_webview_window(label) {
+        let _ = window.set_fullscreen(false);
+        let _ = window.set_decorations(false);
+        let _ = window.set_resizable(false);
+        let _ = window.set_always_on_top(false);
         window
             .set_position(tauri::Position::Physical(tauri::PhysicalPosition {
-                x: pos.x,
-                y: pos.y,
+                x: pos.x + 32,
+                y: pos.y + 32,
             }))
             .map_err(|e| e.to_string())?;
         window
             .set_size(tauri::Size::Physical(tauri::PhysicalSize {
-                width: size.width,
-                height: size.height,
+                width: size.width.saturating_sub(64).max(640),
+                height: size.height.saturating_sub(64).max(480),
             }))
             .map_err(|e| e.to_string())?;
-        let _ = window.set_decorations(false);
-        let _ = window.set_resizable(false);
-        let _ = window.set_always_on_top(false);
-        let _ = window.set_fullscreen(true);
         window.show().map_err(|e| e.to_string())?;
-        let _ = window.set_focus();
+        let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+            x: pos.x,
+            y: pos.y,
+        }));
+        let _ = window.set_fullscreen(true);
+        if monitor_index == 0 {
+            let _ = window.set_focus();
+        } else if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.set_focus();
+        }
         return Ok(());
     }
 
@@ -119,22 +211,36 @@ pub fn open_broadcast_window(
         "Projector - Program"
     };
 
-    WebviewWindowBuilder::new(
+    let created = WebviewWindowBuilder::new(
         &app,
         label,
         WebviewUrl::App(window_url().into()),
     )
     .title(title)
-    .position(f64::from(pos.x), f64::from(pos.y))
-    .inner_size(f64::from(size.width), f64::from(size.height))
+    .position(f64::from(pos.x + 32), f64::from(pos.y + 32))
+    .inner_size(
+        f64::from(size.width.saturating_sub(64).max(640)),
+        f64::from(size.height.saturating_sub(64).max(480)),
+    )
     .decorations(false)
     .resizable(false)
-    .fullscreen(true)
+    .visible(true)
     .always_on_top(false)
     .skip_taskbar(false)
-    .focused(true)
+    .focused(monitor_index == 0)
     .build()
     .map_err(|e| e.to_string())?;
+
+    let _ = created.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+        x: pos.x,
+        y: pos.y,
+    }));
+    let _ = created.set_fullscreen(true);
+    if monitor_index > 0 {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.set_focus();
+        }
+    }
 
     Ok(())
 }
@@ -285,4 +391,87 @@ pub fn get_ppt_status() -> Result<bool, String> {
     stream.read_to_string(&mut response).ok();
     let parsed: serde_json::Value = serde_json::from_str(&response).unwrap_or_default();
     Ok(parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+}
+
+/// Copy a user-selected motion background video into `%APPDATA%/com.lifestone.church/theme_media/`
+/// so custom video themes persist durably across restarts without bloating `broadcast-themes.json`.
+#[tauri::command]
+pub fn import_theme_background_video(
+    app: tauri::AppHandle,
+    source_path: String,
+) -> Result<String, String> {
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let src = Path::new(source_path.trim());
+    if !src.exists() || !src.is_file() {
+        return Err("Selected video file does not exist.".to_string());
+    }
+
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    const ALLOWED_EXTS: &[&str] = &["mp4", "webm", "mov", "m4v", "ogv", "mkv", "avi"];
+    if !ALLOWED_EXTS.contains(&ext.as_str()) {
+        return Err(format!(
+            "Unsupported video format '.{ext}'. Please choose an MP4, WebM, or MOV video."
+        ));
+    }
+
+    let meta = std::fs::metadata(src).map_err(|e| format!("Cannot read video metadata: {e}"))?;
+    const MAX_VIDEO_BYTES: u64 = 600 * 1024 * 1024; // 600 MB safety ceiling
+    if meta.len() == 0 {
+        return Err("Selected video file is empty.".to_string());
+    }
+    if meta.len() > MAX_VIDEO_BYTES {
+        return Err("Video file exceeds 600 MB limit. Please use a shorter looping motion background.".to_string());
+    }
+
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
+    let media_dir = app_data.join("theme_media");
+    std::fs::create_dir_all(&media_dir)
+        .map_err(|e| format!("Failed to create theme_media directory: {e}"))?;
+
+    // If the file already lives inside theme_media, reuse it directly without duplicating disk usage.
+    if let (Ok(canon_src), Ok(canon_dir)) = (src.canonicalize(), media_dir.canonicalize()) {
+        if canon_src.starts_with(&canon_dir) {
+            return Ok(src.to_string_lossy().into_owned());
+        }
+    }
+
+    let raw_stem = src
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("motion-bg");
+    let safe_stem: String = raw_stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(48)
+        .collect();
+    let stem = if safe_stem.trim_matches('-').is_empty() {
+        "motion-bg"
+    } else {
+        safe_stem.trim_matches('-')
+    };
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dest = media_dir.join(format!("{stem}-{stamp}.{ext}"));
+
+    std::fs::copy(src, &dest).map_err(|e| format!("Failed to save video background: {e}"))?;
+    Ok(dest.to_string_lossy().into_owned())
 }

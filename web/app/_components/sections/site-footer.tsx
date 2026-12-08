@@ -42,10 +42,10 @@ const GROUPS = [
   {
     heading: "Open Lineage",
     links: [
+      { label: "Credits & Licences", href: "/credits" },
       { label: "Rhema by OpenBezal (MIT)", href: SITE.attribution.rhemaUrl, external: true },
       { label: "BibliaTodo (NTBT)", href: SITE.attribution.bibliatodoUrl, external: true },
-      { label: "FAQs", href: "#faq" },
-      { label: "Download", href: "#download" },
+      { label: "FAQs", href: "/#faq" },
     ],
   },
 ];

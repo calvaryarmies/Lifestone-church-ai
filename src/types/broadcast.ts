@@ -28,6 +28,9 @@ export interface VerseSegment {
 export interface VerseRenderData {
   reference: string
   segments: VerseSegment[]
+  direction?: "ltr" | "rtl"
+  script?: string
+  scriptFontFamily?: string
 }
 
 export interface RenderOptions {
@@ -36,6 +39,7 @@ export interface RenderOptions {
   offsetY?: number
   scale?: number
   imageCache?: Map<string, HTMLImageElement>
+  videoElement?: HTMLVideoElement | null
 }
 
 export type TextHorizontalAlign = "left" | "center" | "right" | "justify"

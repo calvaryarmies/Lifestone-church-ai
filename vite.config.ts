@@ -17,7 +17,7 @@ export default defineConfig({
       ignored: ["**/src-tauri/**", "**/target/**"],
     },
   },
-  envPrefix: ["VITE_", "TAURI_ENV_*"],
+  envPrefix: ["VITE_", "TAURI_ENV_*", "BIBLE_BRAIN_"],
   build: {
     outDir: "build",
     target: process.env.TAURI_ENV_PLATFORM == "windows" ? "chrome105" : "safari13",

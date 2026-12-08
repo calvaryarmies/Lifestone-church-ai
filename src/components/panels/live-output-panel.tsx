@@ -3,7 +3,7 @@ import { PanelHeader } from "@/components/ui/panel-header"
 import { CanvasVerse } from "@/components/ui/canvas-verse"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
-import { useBroadcastStore, useBibleStore } from "@/stores"
+import { useBroadcastStore, useBibleStore, useAudioModeStore } from "@/stores"
 import { deriveLiveVerse } from "@/hooks/use-broadcast"
 
 export function LiveOutputPanel() {
@@ -15,10 +15,18 @@ export function LiveOutputPanel() {
   const selectedVerse = useBibleStore((s) => s.selectedVerse)
   const translations = useBibleStore((s) => s.translations)
   const activeTranslationId = useBibleStore((s) => s.activeTranslationId)
+  const audioEnabled = useAudioModeStore((s) => s.enabled)
+  const audioBundle = useAudioModeStore((s) => s.chapterBundle)
+  const audioVerseIndex = useAudioModeStore((s) => s.activeVerseIndex)
 
   const activeTheme = themes.find((t) => t.id === activeThemeId) ?? themes[0]
   const translation =
     translations.find((t) => t.id === activeTranslationId)?.abbreviation ?? "KJV"
+
+  // Subscribe to audioEnabled/audioBundle/audioVerseIndex so auto-advance updates Live Output & NDI immediately
+  void audioEnabled
+  void audioBundle
+  void audioVerseIndex
 
   const verseData = deriveLiveVerse({
     isLive,

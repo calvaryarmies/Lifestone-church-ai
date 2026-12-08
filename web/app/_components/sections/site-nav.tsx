@@ -12,12 +12,13 @@ import { cn } from "../../_lib/utils";
 type NavLink = { href: string; label: string; external?: boolean };
 
 const LINKS: ReadonlyArray<NavLink> = [
-  { href: "#features", label: "Features" },
-  { href: "#translations", label: "Translations" },
-  { href: "#how-it-works", label: "How it works" },
-  { href: "#pricing", label: "Pricing" },
+  { href: "/#features", label: "Features" },
+  { href: "/#translations", label: "Translations" },
+  { href: "/#how-it-works", label: "How it works" },
+  { href: "/#pricing", label: "Pricing" },
   { href: "/docs", label: "Docs" },
-  { href: "#faq", label: "FAQs" },
+  { href: "/credits", label: "Credits" },
+  { href: "/#faq", label: "FAQs" },
 ];
 
 export function SiteNav({ stars }: { stars: number }) {

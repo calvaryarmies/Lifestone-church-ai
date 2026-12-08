@@ -1,3 +1,4 @@
+import "./styles/scripture-fonts.css"
 import { createRoot } from "react-dom/client"
 import { useRef, useEffect, useCallback, useState } from "react"
 import { invoke, convertFileSrc } from "@tauri-apps/api/core"
@@ -5,6 +6,10 @@ import { readFile } from "@tauri-apps/plugin-fs"
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { emit, emitTo, listen } from "@tauri-apps/api/event"
 import { renderVerse } from "@/lib/verse-renderer"
+import {
+  acquireThemeVideo,
+  type ThemeVideoHandle,
+} from "@/lib/theme-video-pool"
 import type { BroadcastTheme, VerseRenderData, MediaItem } from "@/types/broadcast"
 import type { NdiConfigEventPayload, NdiFrameRequest } from "@/types"
 
@@ -126,6 +131,20 @@ function useMediaSrc(media: MediaItem | null): string {
   return src
 }
 
+// ── Subtle drifting golden light motes shown only on standby ───────────────
+const STANDBY_PARTICLES = [
+  { left: "18%", top: "78%", size: 3, dx: "-14px", dy: "-90px", dur: 11, delay: -2.0 },
+  { left: "28%", top: "68%", size: 2.5, dx: "16px", dy: "-110px", dur: 13, delay: -6.5 },
+  { left: "36%", top: "82%", size: 3.5, dx: "-10px", dy: "-100px", dur: 10.5, delay: -4.2 },
+  { left: "44%", top: "72%", size: 2, dx: "12px", dy: "-85px", dur: 14, delay: -8.8 },
+  { left: "54%", top: "76%", size: 3, dx: "-16px", dy: "-105px", dur: 12, delay: -1.3 },
+  { left: "63%", top: "66%", size: 2.5, dx: "14px", dy: "-95px", dur: 13.5, delay: -9.4 },
+  { left: "72%", top: "80%", size: 3.5, dx: "-12px", dy: "-115px", dur: 11.5, delay: -5.1 },
+  { left: "82%", top: "74%", size: 2.5, dx: "10px", dy: "-90px", dur: 15, delay: -10.2 },
+  { left: "24%", top: "48%", size: 2, dx: "18px", dy: "-80px", dur: 12.5, delay: -3.7 },
+  { left: "76%", top: "46%", size: 2.5, dx: "-18px", dy: "-85px", dur: 13, delay: -7.6 },
+] as const
+
 // ── Encouraging scripture verse carousel shown on standby ──────────────────
 const STANDBY_VERSES = [
   { text: "I can do all things through Christ who strengthens me.",       ref: "Philippians 4:13" },
@@ -157,31 +176,36 @@ function StandbyVerseCarousel() {
 
   const verse = STANDBY_VERSES[idx]
   return (
-    <div style={{
-      maxWidth: "clamp(280px, 46vw, 680px)",
-      textAlign: "center",
-      transition: `opacity ${FADE_MS}ms ease, transform ${FADE_MS}ms ease`,
-      opacity: visible ? 1 : 0,
-      transform: visible ? "translateY(0)" : "translateY(8px)",
-    }}>
+    <div
+      className="sb-anim"
+      style={{
+        position: "relative",
+        zIndex: 2,
+        maxWidth: "clamp(260px, 78vw, 1120px)",
+        textAlign: "center",
+        transition: `opacity ${FADE_MS}ms ease, transform ${FADE_MS}ms ease`,
+        opacity: visible ? 1 : 0,
+        transform: visible ? "translate3d(0, 0, 0)" : "translate3d(0, 8px, 0)",
+      }}
+    >
       <div style={{
-        fontSize: "clamp(0.85rem, 1.8vw, 1.45rem)",
+        fontSize: "clamp(0.9rem, min(1.85vw, 2.25vh), 2.15rem)",
         fontWeight: 400,
         fontStyle: "italic",
         color: "rgba(226, 232, 240, 0.95)",
-        lineHeight: 1.65,
-        marginBottom: "clamp(6px, 1vh, 14px)",
+        lineHeight: 1.6,
+        marginBottom: "clamp(6px, 1vh, 18px)",
         fontFamily: "Georgia, 'Times New Roman', serif",
         textShadow: "0 2px 16px rgba(0,0,0,0.7)",
       }}>
         {verse.text}
       </div>
       <div style={{
-        fontSize: "clamp(0.6rem, 1vw, 0.9rem)",
+        fontSize: "clamp(0.65rem, min(1.05vw, 1.35vh), 1.3rem)",
         fontWeight: 600,
-        letterSpacing: "0.12em",
+        letterSpacing: "0.14em",
         textTransform: "uppercase",
-        color: "rgba(234, 179, 8, 0.85)",
+        color: "rgba(234, 179, 8, 0.88)",
         fontFamily: "system-ui, -apple-system, sans-serif",
       }}>
         — {verse.ref}
@@ -218,6 +242,8 @@ export function BroadcastCanvas() {
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const currentMediaRef = useRef<MediaItem | null>(null)
+  const themeVideoRef = useRef<ThemeVideoHandle | null>(null)
+  const [themeVideoReady, setThemeVideoReady] = useState(false)
 
   useEffect(() => {
     currentMediaRef.current = currentMedia
@@ -301,8 +327,8 @@ export function BroadcastCanvas() {
     const h = container.clientHeight
     if (w === 0 || h === 0) return
 
-    canvas.width = w
-    canvas.height = h
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
     ctx.clearRect(0, 0, w, h)
 
     const payload = latestData.current
@@ -319,6 +345,7 @@ export function BroadcastCanvas() {
       renderVerse(ctx, theme, verse, {
         scale,
         imageCache: imageCacheRef.current,
+        videoElement: themeVideoRef.current?.getElement() ?? null,
       })
     }
   }, [currentMedia])
@@ -390,6 +417,86 @@ export function BroadcastCanvas() {
     setTimeout(() => void pushNdiFrame(), 150)
     setTimeout(() => void pushNdiFrame(), 300)
   }, [pushNdiFrame])
+
+  const themeVideoUrl =
+    !currentMedia &&
+    activeTheme?.background.type === "video" &&
+    activeTheme.background.video?.url
+      ? activeTheme.background.video.url
+      : ""
+  const themeVideoLoop = activeTheme?.background.video?.loop ?? true
+  const themeVideoMuted = activeTheme?.background.video?.muted ?? true
+
+  useEffect(() => {
+    if (!themeVideoUrl) {
+      themeVideoRef.current?.release()
+      themeVideoRef.current = null
+      setThemeVideoReady(false)
+      return
+    }
+
+    const handle = acquireThemeVideo(themeVideoUrl, {
+      loop: themeVideoLoop,
+      muted: themeVideoMuted,
+      controlAudio: true,
+      onReady: () => {
+        setThemeVideoReady(true)
+        draw()
+        pushNdiBurst()
+      },
+    })
+    themeVideoRef.current = handle
+    if (handle.isReady()) {
+      setThemeVideoReady(true)
+    }
+
+    return () => {
+      handle.release()
+      if (themeVideoRef.current === handle) {
+        themeVideoRef.current = null
+      }
+    }
+  }, [themeVideoUrl, themeVideoLoop, themeVideoMuted, draw, pushNdiBurst])
+
+  useEffect(() => {
+    themeVideoRef.current?.syncPlayback({
+      loop: themeVideoLoop,
+      muted: themeVideoMuted,
+      controlAudio: true,
+    })
+  }, [themeVideoLoop, themeVideoMuted])
+
+  // Theme Background Video render tick (draws dimmed looping video + overlaid live Scripture)
+  useEffect(() => {
+    if (!activeVerse || currentMedia || !themeVideoUrl || !themeVideoReady) {
+      return
+    }
+
+    let rafId: number
+    let lastDraw = 0
+    const tick = (now: number) => {
+      if (now - lastDraw >= 33) {
+        lastDraw = now
+        draw()
+        if (
+          ndiConfigRef.current.active &&
+          Date.now() - lastPushRef.current >= 50
+        ) {
+          void pushNdiFrame()
+        }
+      }
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [
+    activeVerse,
+    currentMedia,
+    themeVideoUrl,
+    themeVideoReady,
+    draw,
+    pushNdiFrame,
+  ])
 
   // Video render tick
   useEffect(() => {
@@ -655,9 +762,10 @@ export function BroadcastCanvas() {
         />
       )}
 
-      {/* ── Standby Screen: animated logo + scripture verse carousel ── */}
+      {/* ── Standby Screen: centered animated logo inside concentric rings + scripture carousel ── */}
       {!activeVerse && !currentMedia && (
         <div
+          className="sb-idle-root sb-anim"
           style={{
             position: "absolute",
             inset: 0,
@@ -667,107 +775,303 @@ export function BroadcastCanvas() {
             justifyContent: "center",
             pointerEvents: "none",
             overflow: "hidden",
+            padding: "clamp(20px, 4vh, 72px) clamp(20px, 4vw, 80px)",
+            boxSizing: "border-box",
             background:
-              "radial-gradient(ellipse 80% 60% at 50% 40%, rgba(20, 30, 55, 0.8) 0%, rgba(4, 6, 14, 1) 80%)",
+              "radial-gradient(ellipse 80% 65% at 50% 42%, rgba(20, 30, 55, 0.86) 0%, rgba(4, 6, 14, 1) 82%)",
+            animation: "sb-stage-enter 0.95s cubic-bezier(0.22, 1, 0.36, 1) both",
           }}
         >
-          {/* ── Injected CSS animations (no Tailwind needed in this window) ── */}
+          {/* ── GPU-composited CSS animations (transform & opacity only, idle screen only) ── */}
           <style>{`
-            @keyframes sb-spin       { from { transform: rotate(0deg)   } to { transform: rotate(360deg)  } }
-            @keyframes sb-spin-rev   { from { transform: rotate(0deg)   } to { transform: rotate(-360deg) } }
-            @keyframes sb-pulse-glow { 0%,100% { opacity: 0.55; transform: scale(1)    }
-                                       50%      { opacity: 0.9;  transform: scale(1.12) } }
-            @keyframes sb-pulse-dot  { 0%,100% { box-shadow: 0 0 6px 2px #22c55e  }
-                                       50%      { box-shadow: 0 0 18px 6px #22c55e } }
-            @keyframes sb-logo-float { 0%,100% { transform: translateY(0px)   }
-                                       50%      { transform: translateY(-10px) } }
-            @keyframes sb-fade-verse { 0%       { opacity: 0; transform: translateY(12px) }
-                                       12%,88%  { opacity: 1; transform: translateY(0)    }
-                                       100%     { opacity: 0; transform: translateY(-8px) } }
-            @keyframes sb-shimmer    { 0%   { background-position: -400px 0 }
-                                       100% { background-position:  400px 0 } }
+            @keyframes sb-stage-enter {
+              from { opacity: 0; transform: scale(0.975); }
+              to   { opacity: 1; transform: scale(1); }
+            }
+            @keyframes sb-halo-spin {
+              from { transform: rotate(0deg); }
+              to   { transform: rotate(360deg); }
+            }
+            @keyframes sb-ripple {
+              0%   { transform: scale(0.68); opacity: 0; }
+              18%  { opacity: 0.44; }
+              100% { transform: scale(2.45); opacity: 0; }
+            }
+            @keyframes sb-glow-breathe {
+              0%, 100% { opacity: 0.48; transform: scale(0.94); }
+              50%      { opacity: 0.92; transform: scale(1.14); }
+            }
+            @keyframes sb-logo-float {
+              0%, 100% { transform: translate3d(0, 0px, 0); }
+              50%      { transform: translate3d(0, -10px, 0); }
+            }
+            @keyframes sb-logo-breathe {
+              0%, 100% { transform: scale(1); }
+              50%      { transform: scale(1.038); }
+            }
+            @keyframes sb-sheen-sweep {
+              0%, 62% { transform: translate3d(-165%, 0, 0) rotate(22deg); opacity: 0; }
+              72%     { opacity: 0.45; }
+              88%     { opacity: 0.45; }
+              100%    { transform: translate3d(185%, 0, 0) rotate(22deg); opacity: 0; }
+            }
+            @keyframes sb-particle-rise {
+              0%   { transform: translate3d(0, 0, 0) scale(0.65); opacity: 0; }
+              18%  { opacity: 0.78; }
+              82%  { opacity: 0.55; }
+              100% { transform: translate3d(var(--sb-dx, 0px), var(--sb-dy, -90px), 0) scale(1); opacity: 0; }
+            }
+            @keyframes sb-dot-ping {
+              0%   { transform: scale(1); opacity: 0.7; }
+              70%  { transform: scale(2.4); opacity: 0; }
+              100% { transform: scale(2.4); opacity: 0; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .sb-anim {
+                animation: none !important;
+                transition: none !important;
+              }
+              .sb-ripple-ring {
+                animation: none !important;
+                opacity: 0.16 !important;
+                transform: scale(1.45) !important;
+              }
+              .sb-ripple-ring-outer {
+                animation: none !important;
+                opacity: 0.09 !important;
+                transform: scale(1.95) !important;
+              }
+              .sb-particle,
+              .sb-sheen,
+              .sb-dot-halo {
+                display: none !important;
+              }
+            }
           `}</style>
 
           {/* ── Deep background ambient glow ── */}
           <div style={{
-            position: "absolute", inset: 0, pointerEvents: "none",
-            background: "radial-gradient(ellipse 55% 45% at 50% 38%, rgba(99, 102, 241, 0.18) 0%, transparent 70%)",
-          }} />
-
-          {/* ── Outer slowly-rotating light-ray ring ── */}
-          <div style={{
             position: "absolute",
-            width: "min(55vw, 55vh)", height: "min(55vw, 55vh)",
-            borderRadius: "50%",
-            background: "conic-gradient(from 0deg, transparent 0%, rgba(234,179,8,0.06) 10%, transparent 20%, rgba(99,102,241,0.05) 35%, transparent 50%, rgba(234,179,8,0.07) 65%, transparent 80%, rgba(99,102,241,0.04) 90%, transparent 100%)",
-            animation: "sb-spin 28s linear infinite",
+            inset: 0,
             pointerEvents: "none",
+            background: "radial-gradient(ellipse 58% 48% at 50% 38%, rgba(99, 102, 241, 0.17) 0%, transparent 72%)",
           }} />
 
-          {/* ── Inner slowly-rotating ring (opposite direction) ── */}
-          <div style={{
-            position: "absolute",
-            width: "min(38vw, 38vh)", height: "min(38vw, 38vh)",
-            borderRadius: "50%",
-            border: "1px solid rgba(234, 179, 8, 0.08)",
-            boxShadow: "0 0 40px rgba(234, 179, 8, 0.06) inset",
-            animation: "sb-spin-rev 18s linear infinite",
-            pointerEvents: "none",
-          }} />
+          {/* ── Subtle drifting golden particles ── */}
+          <div style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
+            {STANDBY_PARTICLES.map((p, i) => (
+              <span
+                key={i}
+                className="sb-particle sb-anim"
+                style={{
+                  position: "absolute",
+                  left: p.left,
+                  top: p.top,
+                  width: `clamp(${p.size}px, ${(p.size * 0.16).toFixed(2)}vmin, ${p.size * 2.2}px)`,
+                  height: `clamp(${p.size}px, ${(p.size * 0.16).toFixed(2)}vmin, ${p.size * 2.2}px)`,
+                  borderRadius: "50%",
+                  background: "radial-gradient(circle, #fef08a 0%, #f59e0b 65%, transparent 100%)",
+                  willChange: "transform, opacity",
+                  animation: `sb-particle-rise ${p.dur}s ease-in-out ${p.delay}s infinite`,
+                  ["--sb-dx" as string]: p.dx,
+                  ["--sb-dy" as string]: p.dy,
+                }}
+              />
+            ))}
+          </div>
 
-          {/* ── Golden halo glow behind logo ── */}
-          <div style={{
-            position: "absolute",
-            width: "min(22vw, 22vh)", height: "min(22vw, 22vh)",
-            borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(234,179,8,0.28) 0%, rgba(234,179,8,0.08) 50%, transparent 75%)",
-            filter: "blur(18px)",
-            animation: "sb-pulse-glow 4s ease-in-out infinite",
-            pointerEvents: "none",
-          }} />
-
-          {/* ── Logo mark ── */}
-          <div style={{ animation: "sb-logo-float 6s ease-in-out infinite", marginBottom: "clamp(16px, 2.5vh, 32px)" }}>
-            <img
-              src="/lifestone-logo.png"
-              alt="Lifestone Church AI"
+          {/* ── Centered Logo Emblem Stage inside Concentric Light Rings ── */}
+          <div
+            style={{
+              position: "relative",
+              width: "clamp(108px, min(24vw, 18vh), 320px)",
+              height: "clamp(108px, min(24vw, 18vh), 320px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginBottom: "clamp(20px, 3.2vh, 52px)",
+              flexShrink: 0,
+              zIndex: 1,
+            }}
+          >
+            {/* Rotating soft conic light-ray halo behind logo */}
+            <div
+              className="sb-anim"
               style={{
-                width: "clamp(84px, 12vw, 150px)",
-                height: "clamp(84px, 12vw, 150px)",
-                objectFit: "contain",
-                filter: "drop-shadow(0 0 28px rgba(234, 179, 8, 0.55)) drop-shadow(0 0 12px rgba(255,255,255,0.2))",
-                userSelect: "none",
+                position: "absolute",
+                width: "335%",
+                height: "335%",
+                borderRadius: "50%",
+                background:
+                  "conic-gradient(from 0deg, transparent 0%, rgba(251,191,36,0.14) 8%, transparent 18%, rgba(129,140,248,0.09) 32%, transparent 44%, rgba(251,191,36,0.15) 58%, transparent 70%, rgba(129,140,248,0.08) 84%, transparent 100%)",
+                WebkitMaskImage:
+                  "radial-gradient(circle, rgba(0,0,0,1) 18%, rgba(0,0,0,0.45) 48%, transparent 72%)",
+                maskImage:
+                  "radial-gradient(circle, rgba(0,0,0,1) 18%, rgba(0,0,0,0.45) 48%, transparent 72%)",
+                willChange: "transform",
+                animation: "sb-halo-spin 42s linear infinite",
+                pointerEvents: "none",
               }}
             />
+
+            {/* Expanding concentric ripple rings of light */}
+            <div
+              className="sb-anim sb-ripple-ring"
+              style={{
+                position: "absolute",
+                width: "142%",
+                height: "142%",
+                borderRadius: "50%",
+                border: "1.5px solid rgba(251, 191, 36, 0.34)",
+                willChange: "transform, opacity",
+                animation: "sb-ripple 9.6s cubic-bezier(0.16, 0.65, 0.35, 1) 0s infinite",
+                pointerEvents: "none",
+              }}
+            />
+            <div
+              className="sb-anim sb-ripple-ring-outer"
+              style={{
+                position: "absolute",
+                width: "142%",
+                height: "142%",
+                borderRadius: "50%",
+                border: "1.5px solid rgba(251, 191, 36, 0.28)",
+                willChange: "transform, opacity",
+                animation: "sb-ripple 9.6s cubic-bezier(0.16, 0.65, 0.35, 1) -3.2s infinite",
+                pointerEvents: "none",
+              }}
+            />
+            <div
+              className="sb-anim sb-ripple-ring-outer"
+              style={{
+                position: "absolute",
+                width: "142%",
+                height: "142%",
+                borderRadius: "50%",
+                border: "1px solid rgba(165, 180, 252, 0.24)",
+                willChange: "transform, opacity",
+                animation: "sb-ripple 9.6s cubic-bezier(0.16, 0.65, 0.35, 1) -6.4s infinite",
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* Delicate static inner framing ring (anchors emblem in all motion modes) */}
+            <div
+              style={{
+                position: "absolute",
+                width: "130%",
+                height: "130%",
+                borderRadius: "50%",
+                border: "1px solid rgba(251, 191, 36, 0.16)",
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* Breathing golden glow pulse behind logo */}
+            <div
+              className="sb-anim"
+              style={{
+                position: "absolute",
+                width: "215%",
+                height: "215%",
+                borderRadius: "50%",
+                background:
+                  "radial-gradient(circle, rgba(251,191,36,0.42) 0%, rgba(234,179,8,0.16) 42%, rgba(99,102,241,0.06) 62%, transparent 74%)",
+                willChange: "transform, opacity",
+                animation: "sb-glow-breathe 6.5s ease-in-out infinite",
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* Gentle vertical float + breathing scale + rounded mask (no square edges, no top-left pinning) */}
+            <div
+              className="sb-anim"
+              style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                willChange: "transform",
+                animation: "sb-logo-float 7.5s ease-in-out infinite",
+              }}
+            >
+              <div
+                className="sb-anim"
+                style={{
+                  position: "relative",
+                  width: "100%",
+                  height: "100%",
+                  borderRadius: "24%",
+                  overflow: "hidden",
+                  border: "1.5px solid rgba(251, 191, 36, 0.38)",
+                  boxShadow:
+                    "0 14px 44px rgba(0, 0, 0, 0.65), 0 0 28px rgba(234, 179, 8, 0.28)",
+                  willChange: "transform",
+                  animation: "sb-logo-breathe 6.5s ease-in-out infinite",
+                }}
+              >
+                <img
+                  src="/lifestone-logo.png"
+                  alt="Lifestone Church AI"
+                  style={{
+                    position: "relative",
+                    top: "auto",
+                    left: "auto",
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    display: "block",
+                    transform: "scale(1.04)",
+                    userSelect: "none",
+                  }}
+                />
+                {/* Soft diagonal light-ray sweep across emblem */}
+                <div
+                  className="sb-sheen sb-anim"
+                  style={{
+                    position: "absolute",
+                    inset: "-35%",
+                    background:
+                      "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.06) 35%, rgba(254,240,138,0.42) 50%, rgba(255,255,255,0.06) 65%, transparent 100%)",
+                    willChange: "transform, opacity",
+                    animation: "sb-sheen-sweep 10s ease-in-out infinite",
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+            </div>
           </div>
 
           {/* ── LIFESTONE wordmark ── */}
           <div style={{
-            fontSize: "clamp(1.5rem, 3.5vw, 2.8rem)",
+            position: "relative",
+            zIndex: 2,
+            fontSize: "clamp(1.6rem, min(3.8vw, 4.4vh), 4.4rem)",
             fontWeight: 800,
             letterSpacing: "0.3em",
+            textIndent: "0.3em",
             textTransform: "uppercase",
             color: "#ffffff",
-            textShadow: "0 2px 24px rgba(0,0,0,0.9), 0 0 48px rgba(234, 179, 8, 0.3)",
-            marginBottom: "clamp(4px, 0.8vh, 10px)",
+            textShadow: "0 2px 24px rgba(0,0,0,0.85)",
+            marginBottom: "clamp(4px, 0.9vh, 14px)",
             fontFamily: "system-ui, -apple-system, sans-serif",
-            background: "linear-gradient(135deg, #ffffff 30%, #fde68a 60%, #ffffff 90%)",
-            backgroundSize: "800px 100%",
+            background: "linear-gradient(135deg, #ffffff 22%, #fde68a 52%, #ffffff 82%)",
             WebkitBackgroundClip: "text",
             WebkitTextFillColor: "transparent",
-            animation: "sb-shimmer 5s linear infinite",
           }}>
             LIFESTONE
           </div>
 
           {/* ── Tagline ── */}
           <div style={{
-            fontSize: "clamp(0.65rem, 1.1vw, 0.95rem)",
+            position: "relative",
+            zIndex: 2,
+            fontSize: "clamp(0.68rem, min(1.25vw, 1.5vh), 1.45rem)",
             fontWeight: 500,
             letterSpacing: "0.22em",
             textTransform: "uppercase",
-            color: "rgba(148, 163, 184, 0.75)",
-            marginBottom: "clamp(20px, 3.5vh, 40px)",
+            color: "rgba(148, 163, 184, 0.8)",
+            marginBottom: "clamp(20px, 3.5vh, 52px)",
+            textAlign: "center",
             fontFamily: "system-ui, -apple-system, sans-serif",
           }}>
             Real-time Bible for Live Worship
@@ -778,24 +1082,41 @@ export function BroadcastCanvas() {
 
           {/* ── Live-ready badge ── */}
           <div style={{
+            position: "relative",
+            zIndex: 2,
             display: "flex",
             alignItems: "center",
-            gap: 8,
-            padding: "7px 20px",
+            gap: "clamp(8px, 0.8vw, 14px)",
+            padding: "clamp(7px, 0.9vh, 13px) clamp(18px, 2vw, 32px)",
             borderRadius: 9999,
-            border: "1px solid rgba(255, 255, 255, 0.1)",
-            backgroundColor: "rgba(10, 16, 36, 0.75)",
+            border: "1px solid rgba(255, 255, 255, 0.12)",
+            backgroundColor: "rgba(10, 16, 36, 0.78)",
             backdropFilter: "blur(14px)",
-            marginTop: "clamp(20px, 3.5vh, 44px)",
+            marginTop: "clamp(20px, 3.5vh, 52px)",
           }}>
+            <span style={{ position: "relative", width: 9, height: 9, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <span
+                className="sb-dot-halo sb-anim"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  borderRadius: "50%",
+                  backgroundColor: "#22c55e",
+                  willChange: "transform, opacity",
+                  animation: "sb-dot-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite",
+                }}
+              />
+              <span style={{
+                position: "relative",
+                width: 9,
+                height: 9,
+                borderRadius: "50%",
+                backgroundColor: "#22c55e",
+                display: "inline-block",
+              }} />
+            </span>
             <span style={{
-              width: 9, height: 9, borderRadius: "50%",
-              backgroundColor: "#22c55e",
-              display: "inline-block",
-              animation: "sb-pulse-dot 2.2s ease-in-out infinite",
-            }} />
-            <span style={{
-              fontSize: "clamp(0.6rem, 0.9vw, 0.8rem)",
+              fontSize: "clamp(0.62rem, min(0.95vw, 1.2vh), 1.15rem)",
               fontWeight: 600,
               letterSpacing: "0.18em",
               textTransform: "uppercase",

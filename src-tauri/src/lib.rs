@@ -121,6 +121,8 @@ pub fn run() {
             commands::stt::start_transcription,
             commands::stt::stop_transcription,
             commands::broadcast::list_monitors,
+            commands::broadcast::get_hdmi_display_diagnostics,
+            commands::broadcast::set_windows_display_extend_mode,
             commands::broadcast::ensure_broadcast_window,
             commands::broadcast::open_broadcast_window,
             commands::broadcast::close_broadcast_window,
@@ -131,6 +133,7 @@ pub fn run() {
             commands::broadcast::push_to_ppt,
             commands::broadcast::clear_ppt_verse,
             commands::broadcast::get_ppt_status,
+            commands::broadcast::import_theme_background_video,
             commands::remote::start_osc,
             commands::remote::stop_osc,
             commands::remote::get_osc_status,
@@ -138,6 +141,26 @@ pub fn run() {
             commands::remote::stop_http,
             commands::remote::get_http_status,
             commands::remote::update_remote_status,
+            commands::sessions::ensure_sessions_dir,
+            commands::sessions::list_sessions,
+            commands::sessions::save_session,
+            commands::sessions::load_session,
+            commands::sessions::delete_session,
+            commands::world::world_get_state,
+            commands::world::world_set_mode,
+            commands::world::world_fetch_catalog,
+            commands::world::world_get_cached_catalog,
+            commands::world::world_list_installed_packs,
+            commands::world::world_download_pack,
+            commands::world::world_cancel_download,
+            commands::world::world_inspect_import_file,
+            commands::world::world_accept_import_pack,
+            commands::world::world_reject_import_preview,
+            commands::world::world_delete_pack,
+            commands::updater::get_build_edition,
+            commands::updater::start_smart_update_download,
+            commands::updater::cancel_smart_update_download,
+            commands::updater::apply_smart_update,
             open_external_url,
         ])
         .setup(|app| {
@@ -185,6 +208,32 @@ pub fn run() {
                 log::warn!("Bible database not found in resource dir or fallback paths");
             }
 
+            if let Ok(app_data) = app.path().app_data_dir() {
+                let world_dir = app_data.join("world_packs");
+                let managed_state = app.state::<Mutex<state::AppState>>();
+                let mut state = managed_state.lock().unwrap();
+                state.set_world_packs_dir(world_dir.clone());
+                match state.load_world_packs_from_dir(&world_dir) {
+                    Ok(count) => log::info!("[WORLD] Loaded {count} installed World Mode pack(s) from {}", world_dir.display()),
+                    Err(e) => log::warn!("[WORLD] Failed scanning World Mode packs: {e}"),
+                }
+            }
+
+            // Asynchronously preserve bundled AI models into the persistent AI Model Vault
+            // so future ~30 MB Smart In-App Updates don't need to re-download 300+ MB of AI weights.
+            {
+                let vault_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let (ready, saved_bytes) = commands::updater::sync_ai_models_to_vault(&vault_handle);
+                    if ready && saved_bytes > 0 {
+                        log::info!(
+                            "[UPDATER] AI Model Vault synchronized ({:.1} MB preserved for lightweight Smart Updates)",
+                            saved_bytes as f64 / 1_048_576.0
+                        );
+                    }
+                });
+            }
+
             #[cfg(feature = "onnx")]
             let base_dir = app
                 .path()
@@ -200,6 +249,9 @@ pub fn run() {
                 if minilm.exists() {
                     log::info!("[ONNX] Using MiniLM embedding model: {}", minilm.display());
                     minilm
+                } else if let Some(vault_minilm) = commands::updater::resolve_vaulted_onnx_model(app.handle()) {
+                    log::info!("[ONNX] Using vaulted MiniLM embedding model: {}", vault_minilm.display());
+                    vault_minilm
                 } else {
                     let int8 = base_dir.join("models/qwen3-embedding-0.6b-int8/model_quantized.onnx");
                     let fp32 = base_dir.join("models/qwen3-embedding-0.6b/model.onnx");

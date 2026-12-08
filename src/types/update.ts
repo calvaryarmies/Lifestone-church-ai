@@ -12,3 +12,12 @@ export interface UpdateInfo {
   releaseUrl: string
   assets: ReleaseAsset[]
 }
+
+export type SmartUpdateKind = "smart-delta" | "lite" | "full"
+
+export interface SmartUpdatePlan {
+  kind: SmartUpdateKind
+  asset: ReleaseAsset
+  fullAsset: ReleaseAsset | null
+  savedBytes: number
+}

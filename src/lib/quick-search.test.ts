@@ -335,3 +335,40 @@ describe("Spanish NTBT accented and numbered books", () => {
     expect(getTabNavigationResult("1 Juan 1", "1 Juan 1:1")).toBe("1 Juan 1:")
   })
 })
+
+const mockYorubaPackBooks: Book[] = [
+  { id: 1001, translation_id: 1045000, book_number: 1, name: "Gẹnẹsisi", abbreviation: "Gẹ", testament: "OT" },
+  { id: 1043, translation_id: 1045000, book_number: 43, name: "Jòhánù", abbreviation: "Joh", testament: "NT" },
+  { id: 1046, translation_id: 1045000, book_number: 46, name: "1 Kọ́ríńtì", abbreviation: "1Ko", testament: "NT" },
+]
+
+const mockPartialPortugueseNtBooks: Book[] = [
+  { id: 2040, translation_id: 1045001, book_number: 40, name: "Mateus", abbreviation: "Mt", testament: "NT" },
+  { id: 2043, translation_id: 1045001, book_number: 43, name: "João", abbreviation: "Jo", testament: "NT" },
+  { id: 2062, translation_id: 1045001, book_number: 62, name: "1 João", abbreviation: "1Jo", testament: "NT" },
+]
+
+describe("World Mode localized and partial book quick-search", () => {
+  it("matches Yoruba tonal/sub-dot book names with or without diacritics", () => {
+    const johanu = getAutocompleteSuggestion("Johanu 3:16", mockYorubaPackBooks)
+    expect(johanu.stage).toBe("complete")
+    expect(johanu.matchedBook?.book_number).toBe(43)
+    expect(johanu.chapter).toBe(3)
+    expect(johanu.verse).toBe(16)
+
+    const korinti = getAutocompleteSuggestion("1 Korinti 13:4", mockYorubaPackBooks)
+    expect(korinti.stage).toBe("complete")
+    expect(korinti.matchedBook?.book_number).toBe(46)
+  })
+
+  it("handles NT-only partial translation book lists safely", () => {
+    const missingOt = getAutocompleteSuggestion("Genesis 1:1", mockPartialPortugueseNtBooks)
+    expect(missingOt.matchedBook).toBeUndefined()
+    expect(missingOt.stage).toBe("none")
+
+    const ntMatch = getAutocompleteSuggestion("Joao 3:16", mockPartialPortugueseNtBooks)
+    expect(ntMatch.stage).toBe("complete")
+    expect(ntMatch.matchedBook?.name).toBe("João")
+    expect(ntMatch.matchedBook?.book_number).toBe(43)
+  })
+})

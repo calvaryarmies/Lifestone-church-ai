@@ -3,6 +3,7 @@ import { load } from "@tauri-apps/plugin-store"
 import { invoke } from "@tauri-apps/api/core"
 import type { Translation, Book, Verse, CrossReference } from "@/types"
 import type { SemanticSearchResult } from "@/types/detection"
+import { useWorldStore } from "./world-store"
 
 interface PendingNavigation {
   bookNumber: number
@@ -57,6 +58,11 @@ export const useBibleStore = create<BibleState>((set) => ({
 /** Load persisted activeTranslationId from disk into Zustand, then sync to Rust backend. */
 export async function hydrateBibleStore(): Promise<void> {
   try {
+    if (useWorldStore.getState().enabled) {
+      const worldId = await invoke<number>("get_active_translation")
+      useBibleStore.getState().setActiveTranslation(worldId)
+      return
+    }
     const store = await load("bible.json", { autoSave: false })
     const value = await store.get<number>("activeTranslationId")
     if (typeof value === "number") {
@@ -79,6 +85,8 @@ export async function initBiblePersistence(): Promise<void> {
 
     useBibleStore.subscribe((state) => {
       const id = state.activeTranslationId
+      // Keep World Mode synthetic IDs (>= 1_000_000) or empty state (0) out of Default Lifestone bible.json
+      if (id <= 0 || id >= 1_000_000) return
       if (id === prev) return
       prev = id
       if (timer) clearTimeout(timer)

@@ -51,6 +51,9 @@ pub async fn start_transcription(
     model: Option<String>,
     provider: Option<String>,
 ) -> Result<(), String> {
+    #[cfg(not(feature = "whisper"))]
+    let _ = &model;
+
     // ── 1. Guard: already running? ──────────────────────────────────────
     let (stt_active, audio_active) = {
         let app_state = state.lock().map_err(|e| e.to_string())?;
@@ -79,6 +82,7 @@ pub async fn start_transcription(
                     app.path().resource_dir().ok().map(|p| p.join("models").join("whisper").join(filename)),
                     app.path().resource_dir().ok().map(|p| p.join(filename)),
                     app.path().resource_dir().ok().map(|p| p.join("_up_").join("models").join("whisper").join(filename)),
+                    crate::commands::updater::resolve_vaulted_whisper_model(&app, filename),
                     std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("models").join("whisper").join(filename))),
                     std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join(filename))),
                     std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("resources").join("models").join("whisper").join(filename))),
@@ -646,23 +650,25 @@ fn run_semantic_detection(app: &AppHandle, transcript: &str) {
                 return None;
             }
 
-            // Resolve verse text from active translation
-            let verse_text = app_state.bible_db.as_ref()
-                .and_then(|db| {
-                    db.get_verse(
-                        app_state.active_translation_id,
-                        hit.book_number,
-                        hit.chapter,
-                        hit.verse,
-                    ).ok().flatten()
-                })
-                .map(|v| v.text)
-                .unwrap_or_default();
+            // Resolve verse text from active translation (World Mode resolves by book/ch/vs into local pack)
+            let resolved = app_state.resolve_verse_in_active_mode(
+                hit.book_number,
+                hit.chapter,
+                hit.verse,
+                None,
+            );
+            if app_state.is_world_mode() && resolved.is_none() {
+                return None;
+            }
+            let (book_name, verse_text) = match resolved {
+                Some(v) => (v.book_name, v.text),
+                None => (hit.book_name.clone(), String::new()),
+            };
 
             Some(super::detection::DetectionResult {
-                verse_ref: format!("{} {}:{}", hit.book_name, hit.chapter, hit.verse),
+                verse_ref: format!("{book_name} {}:{}", hit.chapter, hit.verse),
                 verse_text,
-                book_name: hit.book_name.clone(),
+                book_name,
                 book_number: hit.book_number,
                 chapter: hit.chapter,
                 verse: hit.verse,
@@ -756,10 +762,7 @@ fn check_reading_mode(app: &AppHandle, transcript: &str, direct_found: bool) -> 
                         log::error!("[READING] AppState lock poisoned");
                         return false;
                     };
-                    let result = match &app_state.bible_db {
-                        Some(db) => db.get_chapter(app_state.active_translation_id, recent.book_number, recent.chapter).ok(),
-                        None => None,
-                    };
+                    let result = app_state.resolve_chapter_in_active_mode(recent.book_number, recent.chapter);
                     log::info!("[READING] get_chapter took {:?}", t_db.elapsed());
                     result
                 };
@@ -815,14 +818,7 @@ fn check_reading_mode(app: &AppHandle, transcript: &str, direct_found: bool) -> 
                     log::error!("[READING] AppState lock poisoned (chapter nav)");
                     return false;
                 };
-                let result = match &app_state.bible_db {
-                    Some(db) => db.get_chapter(
-                        app_state.active_translation_id,
-                        change.book_number,
-                        change.new_chapter,
-                    ).ok(),
-                    None => None,
-                };
+                let result = app_state.resolve_chapter_in_active_mode(change.book_number, change.new_chapter);
                 log::info!("[READING] get_chapter (nav) took {:?}", t_db.elapsed());
                 result
             };
@@ -909,7 +905,24 @@ fn check_translation_command(app: &AppHandle, transcript: &str) {
         let managed: State<'_, Mutex<AppState>> = app.state();
         let Ok(mut app_state) = managed.try_lock() else { return };
 
-        if let Some(ref db) = app_state.bible_db {
+        if app_state.is_world_mode() {
+            if let Some(pack_id) = app_state
+                .world_translations_for_active_language()
+                .iter()
+                .find(|t| t.abbreviation.eq_ignore_ascii_case(&abbrev))
+                .and_then(|t| app_state.world_pack_by_synthetic_id(t.id).map(|p| (t.id, p.manifest.id.clone())))
+            {
+                let (tid, pid) = pack_id;
+                app_state.active_world_pack_id = Some(pid);
+                log::info!("[STT] Voice command (World Mode): switched to {abbrev} (id={tid})");
+                drop(app_state);
+
+                let _ = app.emit("translation_command", TranslationSwitch {
+                    abbreviation: abbrev,
+                    translation_id: tid,
+                });
+            }
+        } else if let Some(ref db) = app_state.bible_db {
             if let Ok(translations) = db.list_translations() {
                 if let Some(t) = translations.iter().find(|t| t.abbreviation == abbrev) {
                     app_state.active_translation_id = t.id;

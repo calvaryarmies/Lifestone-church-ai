@@ -4,14 +4,26 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { LevelMeter } from "@/components/ui/level-meter"
 import { Button } from "@/components/ui/button"
 import { ApiKeyPrompt } from "@/components/ui/api-key-prompt"
-import { MicIcon, MicOffIcon } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import {
+  FeatherIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  MicIcon,
+  MicOffIcon,
+  Volume2Icon,
+} from "lucide-react"
 import {
   useAudioStore,
+  useAudioModeStore,
   useDetectionStore,
   useQueueStore,
   useBibleStore,
+  useSettingsStore,
   useTranscriptStore,
+  useWorldStore,
 } from "@/stores"
+import { useBuildEdition } from "@/hooks/use-build-edition"
 import { useTauriEvent } from "@/hooks/use-tauri-event"
 import { useTranscription } from "@/hooks/use-transcription"
 import { bibleActions } from "@/hooks/use-bible"
@@ -52,6 +64,10 @@ export function TranscriptPanel() {
     stopTranscription,
   } = useTranscription({ onMissingApiKey })
   const hasPartial = useTranscriptStore((s) => s.currentPartial.length > 0)
+  const deepgramApiKey = useSettingsStore((s) => s.deepgramApiKey)
+  const edition = useBuildEdition()
+  const showLiteLowSpecCard =
+    edition.isLite && !deepgramApiKey && !isTranscribing && segments.length === 0
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useTauriEvent<{ rms: number; peak: number }>("audio_level", (payload) => {
@@ -128,7 +144,7 @@ export function TranscriptPanel() {
           id: crypto.randomUUID(),
           verse: {
             id: 0,
-            translation_id: 1,
+            translation_id: useBibleStore.getState().activeTranslationId || 1,
             book_number: d.book_number,
             book_name: d.book_name,
             book_abbreviation: "",
@@ -205,9 +221,67 @@ export function TranscriptPanel() {
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-card to-transparent" />
 
           {segments.length === 0 && !hasPartial && !isTranscribing && (
-            <p className="text-sm text-muted-foreground">
-              Click "Start transcribing" to begin
-            </p>
+            showLiteLowSpecCard ? (
+              <div className="flex flex-col gap-2.5 rounded-lg border border-cyan-500/25 bg-cyan-500/5 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+                    <FeatherIcon className="size-3.5" />
+                    Lifestone Lite · Low-Spec PC Mode
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="border-cyan-500/35 text-[0.55rem] text-cyan-300"
+                  >
+                    Zero AI Bloat
+                  </Badge>
+                </div>
+                <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
+                  Heavy 300 MB local GPU voice models are excluded so budget
+                  computers run fast and lag-free with full projection, Audio
+                  Mode, World Mode, Hymns, and Motion Video Themes.
+                </p>
+                <div className="flex flex-col gap-1.5 pt-0.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      const audioStore = useAudioModeStore.getState()
+                      if (!audioStore.enabled) {
+                        void audioStore.toggleAudioMode(true)
+                      } else {
+                        audioStore.setConsoleOpen(true)
+                      }
+                    }}
+                    className="w-full justify-start gap-1.5 border-amber-500/30 bg-amber-500/10 text-[0.68rem] text-amber-200 hover:bg-amber-500/20"
+                  >
+                    <Volume2Icon className="size-3 text-amber-400" />
+                    Open Audio Mode (Voice Scripture)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      const world = useWorldStore.getState()
+                      if (!world.enabled) {
+                        void world.toggleWorldMode()
+                      } else {
+                        world.setPickerOpen(true)
+                      }
+                    }}
+                    className="w-full justify-start gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-[0.68rem] text-emerald-200 hover:bg-emerald-500/20"
+                  >
+                    <GlobeIcon className="size-3 text-emerald-400" />
+                    Open World Mode (438 Offline Bibles)
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Click &quot;Start transcribing&quot; to begin
+              </p>
+            )
           )}
 
           {segments.map((seg, idx) => {
@@ -245,9 +319,19 @@ export function TranscriptPanel() {
             <MicOffIcon className="size-3" />
             Stop transcribing
           </Button>
+        ) : edition.isLite && !deepgramApiKey ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowKeyPrompt(true)}
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            <KeyRoundIcon className="size-3" />
+            Optional: Connect Cloud Voice AI
+          </Button>
         ) : (
           <Button variant="ghost" size="sm" onClick={startTranscription}>
-              <MicIcon className="size-3" />
+            <MicIcon className="size-3" />
             Start transcribing
           </Button>
         )}

@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { useAudioStore } from "@/stores/audio-store"
 import { useSettingsStore } from "@/stores/settings-store"
 import { useTranscriptStore } from "@/stores/transcript-store"
+import { getCachedBuildEdition } from "./use-build-edition"
 import { useTauriEvent } from "./use-tauri-event"
 
 interface TranscriptPartialPayload {
@@ -30,16 +31,22 @@ export const transcriptionActions = {
     transcript.setConnectionStatus("connecting")
 
     const settings = useSettingsStore.getState()
+    const edition = getCachedBuildEdition()
+    const effectiveProvider =
+      edition.hasLocalWhisper === false && settings.sttProvider === "whisper"
+        ? "deepgram"
+        : settings.sttProvider
+
     try {
       await invoke("start_transcription", {
         apiKey:
-          settings.sttProvider === "deepgram"
+          effectiveProvider === "deepgram"
             ? (settings.deepgramApiKey ?? "")
             : "",
         deviceId: settings.audioDeviceId,
         gain: settings.gain,
-        provider: settings.sttProvider,
-        model: settings.sttProvider === "whisper" ? settings.whisperModel : null,
+        provider: effectiveProvider,
+        model: effectiveProvider === "whisper" ? settings.whisperModel : null,
       })
       transcript.setTranscribing(true)
     } catch (e) {

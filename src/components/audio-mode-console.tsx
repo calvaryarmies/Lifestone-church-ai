@@ -1,0 +1,831 @@
+import { useEffect, useMemo, useRef } from "react"
+import {
+  HeadphonesIcon,
+  PlayIcon,
+  PauseIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  Volume2Icon,
+  WifiOffIcon,
+  RefreshCwIcon,
+  KeyIcon,
+  MicIcon,
+  ClockIcon,
+  DownloadIcon,
+  BookOpenIcon,
+  AlertTriangleIcon,
+  TvIcon,
+  Loader2Icon,
+  PowerOffIcon,
+} from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Slider } from "@/components/ui/slider"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { useAudioModeStore } from "@/stores/audio-mode-store"
+import { useBroadcastStore } from "@/stores/broadcast-store"
+import { openSettings } from "@/lib/settings-dialog"
+import { formatBytesCompact } from "@/data/world-regions"
+import { resolveScriptTypography } from "@/lib/scripture-typography"
+import { BIBLE_BRAIN_SOURCE_CREDIT } from "@/lib/bible-brain-provider"
+import { cn } from "@/lib/utils"
+
+function formatSeconds(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00"
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${s < 10 ? "0" : ""}${s}`
+}
+
+/**
+ * Persistent HTMLAudioElement driver + header toggle so streaming audio continues
+ * smoothly even when the full picker/console modal is closed.
+ */
+export function AudioModeHeaderControl() {
+  const enabled = useAudioModeStore((s) => s.enabled)
+  const selectedBible = useAudioModeStore((s) => s.selectedBible)
+  const chapterBundle = useAudioModeStore((s) => s.chapterBundle)
+  const isPlaying = useAudioModeStore((s) => s.isPlaying)
+  const volume = useAudioModeStore((s) => s.volume)
+  const playbackRate = useAudioModeStore((s) => s.playbackRate)
+  const seekRequestSec = useAudioModeStore((s) => s.seekRequestSec)
+  const isOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
+
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  // Sync volume & playback rate
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el) return
+    el.volume = volume
+    el.playbackRate = playbackRate
+  }, [volume, playbackRate, chapterBundle?.audioUrl])
+
+  // Apply explicit timestamp seek requests
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el || seekRequestSec === null) return
+    try {
+      el.currentTime = seekRequestSec
+    } catch {
+      // Element still buffering metadata
+    }
+    useAudioModeStore.getState().clearSeekRequest()
+  }, [seekRequestSec])
+
+  // Drive Play / Pause strictly from user actions (never auto-starts without user play)
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el) return
+    if (!enabled || !chapterBundle?.audioUrl) {
+      el.pause()
+      return
+    }
+    if (isPlaying) {
+      el.playbackRate = useAudioModeStore.getState().playbackRate
+      el.volume = useAudioModeStore.getState().volume
+      el.play().catch(() => {
+        useAudioModeStore.getState().handleNetworkDrop()
+      })
+    } else {
+      el.pause()
+    }
+  }, [enabled, isPlaying, chapterBundle?.audioUrl])
+
+  // Automatic online recovery listener when network returns mid-service
+  useEffect(() => {
+    if (!enabled) return
+    const onOnline = () => {
+      if (useAudioModeStore.getState().isOfflineDrop) {
+        void useAudioModeStore.getState().retryAfterReconnect()
+      }
+    }
+    const onOffline = () => {
+      useAudioModeStore.getState().handleNetworkDrop()
+    }
+    window.addEventListener("online", onOnline)
+    window.addEventListener("offline", onOffline)
+    return () => {
+      window.removeEventListener("online", onOnline)
+      window.removeEventListener("offline", onOffline)
+    }
+  }, [enabled])
+
+  const summaryLabel = selectedBible
+    ? `${selectedBible.abbreviation}${
+        chapterBundle ? ` · ${chapterBundle.bookId} ${chapterBundle.chapter}` : ""
+      }`
+    : "Choose Audio Bible"
+
+  return (
+    <div data-tour="audio-mode-toggle" className="flex items-center gap-1">
+      {enabled && chapterBundle?.audioUrl && (
+        <audio
+          ref={audioRef}
+          src={chapterBundle.audioUrl}
+          preload="metadata"
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget
+            useAudioModeStore.getState().onAudioTimeUpdate(el.currentTime, el.duration)
+          }}
+          onLoadedMetadata={(e) => {
+            const el = e.currentTarget
+            el.volume = useAudioModeStore.getState().volume
+            el.playbackRate = useAudioModeStore.getState().playbackRate
+            useAudioModeStore.getState().onAudioTimeUpdate(el.currentTime, el.duration)
+          }}
+          onEnded={() => {
+            void useAudioModeStore.getState().onChapterEnded()
+          }}
+          onError={() => {
+            useAudioModeStore.getState().handleNetworkDrop()
+          }}
+        />
+      )}
+
+      <Button
+        variant={enabled ? "secondary" : "ghost"}
+        size="xs"
+        aria-pressed={enabled}
+        onClick={() => void useAudioModeStore.getState().toggleAudioMode()}
+        title={
+          enabled
+            ? "Audio Mode active (online streaming) — click to turn off Audio Mode"
+            : "Open Audio Mode — online synchronized Scripture audio & verse auto-advance"
+        }
+        className={cn(
+          "h-6 gap-1 px-2 text-[0.65rem] font-medium transition-colors motion-reduce:transition-none",
+          enabled
+            ? "border border-sky-500/45 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+            : "border border-transparent text-muted-foreground hover:border-border/70 hover:text-foreground"
+        )}
+      >
+        <HeadphonesIcon className="size-3" />
+        <span>{enabled ? "Audio ON" : "Audio"}</span>
+      </Button>
+
+      {enabled && (
+        <>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => useAudioModeStore.getState().setConsoleOpen(true)}
+            title="Open Audio Mode player, language picker & chapter controls"
+            className="h-6 border-sky-500/35 bg-sky-500/5 px-1.5 font-mono text-[0.625rem] text-sky-300 hover:bg-sky-500/15"
+          >
+            {summaryLabel}
+          </Button>
+
+          {chapterBundle?.audioUrl && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="h-6 w-6 text-sky-300 hover:bg-sky-500/15"
+              title={isPlaying ? "Pause chapter audio" : "Play chapter audio"}
+              onClick={() => {
+                if (isPlaying) {
+                  useAudioModeStore.getState().pause()
+                } else {
+                  useAudioModeStore.getState().requestPlay()
+                  if (!useAudioModeStore.getState().hasAcknowledgedDataWarning) {
+                    useAudioModeStore.getState().setConsoleOpen(true)
+                  }
+                }
+              }}
+            >
+              {isPlaying ? <PauseIcon className="size-3" /> : <PlayIcon className="size-3" />}
+            </Button>
+          )}
+
+          {isOfflineDrop && (
+            <Badge
+              variant="outline"
+              onClick={() => void useAudioModeStore.getState().retryAfterReconnect()}
+              title="Connection dropped — current verse kept on screen. Click to retry now."
+              className="h-5 cursor-pointer gap-1 border-amber-500/45 bg-amber-500/10 px-1.5 text-[0.58rem] text-amber-300"
+            >
+              <WifiOffIcon className="size-2.5" />
+              Offline · Retry
+            </Badge>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export function AudioModeConsole() {
+  const enabled = useAudioModeStore((s) => s.enabled)
+  const isOpen = useAudioModeStore((s) => s.isConsoleOpen)
+  const isConfigured = useAudioModeStore((s) => s.isProviderConfigured())
+  const languages = useAudioModeStore((s) => s.languages)
+  const isLoadingLanguages = useAudioModeStore((s) => s.isLoadingLanguages)
+  const languageSearch = useAudioModeStore((s) => s.languageSearch)
+  const selectedLanguageCode = useAudioModeStore((s) => s.selectedLanguageCode)
+  const bibles = useAudioModeStore((s) => s.bibles)
+  const isLoadingBibles = useAudioModeStore((s) => s.isLoadingBibles)
+  const selectedBible = useAudioModeStore((s) => s.selectedBible)
+  const copyright = useAudioModeStore((s) => s.copyright)
+  const selectedBookId = useAudioModeStore((s) => s.selectedBookId)
+  const selectedChapter = useAudioModeStore((s) => s.selectedChapter)
+  const isLoadingChapter = useAudioModeStore((s) => s.isLoadingChapter)
+  const chapterBundle = useAudioModeStore((s) => s.chapterBundle)
+  const activeVerseIndex = useAudioModeStore((s) => s.activeVerseIndex)
+  const isPlaying = useAudioModeStore((s) => s.isPlaying)
+  const currentTimeSec = useAudioModeStore((s) => s.currentTimeSec)
+  const durationSec = useAudioModeStore((s) => s.durationSec)
+  const playbackRate = useAudioModeStore((s) => s.playbackRate)
+  const volume = useAudioModeStore((s) => s.volume)
+  const pendingPlayConfirmation = useAudioModeStore((s) => s.pendingPlayConfirmation)
+  const isOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
+  const errorMessage = useAudioModeStore((s) => s.errorMessage)
+
+  const filteredLanguages = useMemo(() => {
+    const q = languageSearch.trim().toLowerCase()
+    if (!q) return languages
+    return languages.filter(
+      (l) =>
+        l.code.toLowerCase().includes(q) ||
+        l.name.toLowerCase().includes(q) ||
+        l.autonym.toLowerCase().includes(q)
+    )
+  }, [languages, languageSearch])
+
+  const selectedBookMeta = useMemo(
+    () => selectedBible?.books.find((b) => b.bookId === selectedBookId) ?? null,
+    [selectedBible, selectedBookId]
+  )
+
+  const activeTypography = useMemo(
+    () =>
+      resolveScriptTypography({
+        script: selectedBible?.script,
+        direction: selectedBible?.direction,
+        sampleText: chapterBundle?.verses[0]?.text ?? selectedBible?.vname,
+        preferCharisForLatin: true,
+      }),
+    [selectedBible, chapterBundle]
+  )
+
+  return (
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => useAudioModeStore.getState().setConsoleOpen(open)}
+    >
+      <DialogContent className="w-[92vw] max-h-[85vh] overflow-y-auto custom-scroll sm:max-w-5xl p-5 sm:p-6">
+        <DialogHeader>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+                <HeadphonesIcon className="size-4.5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-semibold">
+                  Audio Mode — Autonomous Streaming Scripture &amp; Voice Sync
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Online-only synchronized chapter audio and verse auto-advance for congregations who hear and see Scripture together.
+                </DialogDescription>
+              </div>
+            </div>
+
+            {enabled && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1.5 text-xs"
+                onClick={() => void useAudioModeStore.getState().toggleAudioMode(false)}
+              >
+                <PowerOffIcon className="size-3" />
+                Turn Off Audio Mode
+              </Button>
+            )}
+          </div>
+        </DialogHeader>
+
+        {/* Clear No-Key State (Requirement 10) */}
+        {!isConfigured ? (
+          <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs">
+            <div className="flex items-start gap-3">
+              <KeyIcon className="mt-0.5 size-5 shrink-0 text-amber-400" />
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold text-foreground">
+                  Audio Mode is not configured yet
+                </p>
+                <p className="leading-relaxed text-muted-foreground">
+                  No <code className="rounded bg-muted px-1 py-0.5">BIBLE_BRAIN_API_KEY</code> was supplied at build time or in Settings. Default Lifestone and offline World Mode continue working 100% normally without any key.
+                </p>
+                <p className="text-[0.68rem] text-muted-foreground">
+                  To enable Faith Comes By Hearing / Bible Brain streaming, add your key in <strong>Settings → API Keys</strong> or set <code className="rounded bg-muted px-1 py-0.5">BIBLE_BRAIN_API_KEY</code> in GitHub Actions secrets.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs"
+                onClick={() => void useAudioModeStore.getState().toggleAudioMode(false)}
+              >
+                Return to Normal Mode
+              </Button>
+              <Button
+                size="sm"
+                className="h-7 gap-1.5 text-xs"
+                onClick={() => {
+                  useAudioModeStore.getState().setConsoleOpen(false)
+                  openSettings("api-keys")
+                }}
+              >
+                <KeyIcon className="size-3.5" />
+                Configure API Key in Settings
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {/* English Speech Recognition + Non-blocking Offline Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <MicIcon className="size-3.5 shrink-0 text-amber-400" />
+                <span>
+                  <strong className="text-foreground/90">English speech recognition:</strong> Live microphone detection stays English; Audio Mode drives synchronized chapter listening &amp; projection.
+                </span>
+              </span>
+              {chapterBundle && (
+                <span className="font-mono text-[0.65rem] text-sky-300">
+                  Est. {formatBytesCompact(chapterBundle.estimatedBytes || 2_400_000)} / chapter
+                </span>
+              )}
+            </div>
+
+            {isOfflineDrop && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                <div className="flex items-center gap-2">
+                  <WifiOffIcon className="size-4 shrink-0 text-amber-400" />
+                  <span>
+                    Network dropped — keeping the current verse on screen and stopping audio quietly. Will reconnect automatically when internet returns.
+                  </span>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="h-6 gap-1 text-[0.68rem]"
+                  onClick={() => void useAudioModeStore.getState().retryAfterReconnect()}
+                >
+                  <RefreshCwIcon className="size-3" />
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {errorMessage && !isOfflineDrop && (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {errorMessage}
+              </div>
+            )}
+
+            {/* One-Time Data Cost Warning Gate (Requirement 8 — never auto-start audio) */}
+            {pendingPlayConfirmation && chapterBundle && (
+              <div className="space-y-2 rounded-xl border border-amber-500/45 bg-amber-500/10 p-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-400" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-foreground">
+                      Online Streaming Data Estimate (~{formatBytesCompact(chapterBundle.estimatedBytes || 2_400_000)} per chapter)
+                    </p>
+                    <p className="text-muted-foreground">
+                      Audio Mode streams chapter MP3 audio online from Faith Comes By Hearing / Bible Brain (approx.{" "}
+                      <strong>{formatBytesCompact(chapterBundle.estimatedBytes || 2_400_000)}</strong> for {chapterBundle.bookName} {chapterBundle.chapter}). You can pause or turn off Audio Mode with one click at any time.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs"
+                    onClick={() => useAudioModeStore.getState().cancelPlayConfirmation()}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="h-7 gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-500"
+                    onClick={() => void useAudioModeStore.getState().confirmDataWarningAndPlay()}
+                  >
+                    <PlayIcon className="size-3" />
+                    Start Streaming Audio
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 1: API-Driven Language Picker + Step 2: Same-Version Bible Picker */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/15 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    1. Language ({filteredLanguages.length})
+                  </span>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    className="h-6 w-6"
+                    disabled={isLoadingLanguages}
+                    title="Refresh languages from Bible Brain API"
+                    onClick={() => void useAudioModeStore.getState().loadLanguages()}
+                  >
+                    <RefreshCwIcon className={cn("size-3", isLoadingLanguages && "animate-spin")} />
+                  </Button>
+                </div>
+                <Input
+                  value={languageSearch}
+                  onChange={(e) => useAudioModeStore.getState().setLanguageSearch(e.target.value)}
+                  placeholder="Search language name or ISO code..."
+                  className="h-7 text-xs"
+                />
+                <ScrollArea className="h-28 pr-1">
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {filteredLanguages.slice(0, 60).map((lang) => {
+                      const active = selectedLanguageCode === lang.code
+                      return (
+                        <Button
+                          key={lang.code}
+                          size="xs"
+                          variant={active ? "default" : "outline"}
+                          className="h-6 gap-1 px-2 text-[0.68rem]"
+                          onClick={() => void useAudioModeStore.getState().selectLanguage(lang.code)}
+                        >
+                          <span>{lang.autonym || lang.name}</span>
+                          <span className="font-mono text-[0.58rem] opacity-70 uppercase">
+                            {lang.code}
+                          </span>
+                        </Button>
+                      )
+                    })}
+                    {!isLoadingLanguages && filteredLanguages.length === 0 && (
+                      <p className="p-2 text-[0.68rem] text-muted-foreground">
+                        No matching languages returned.
+                      </p>
+                    )}
+                  </div>
+                </ScrollArea>
+              </div>
+
+              <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/15 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    2. Bible Version ({bibles.length})
+                  </span>
+                  {isLoadingBibles && <Loader2Icon className="size-3.5 animate-spin text-sky-400" />}
+                </div>
+                <ScrollArea className="h-[142px] pr-1">
+                  <div className="space-y-1.5">
+                    {bibles.map((b) => {
+                      const active = selectedBible?.id === b.id
+                      const cap = b.capabilities
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => void useAudioModeStore.getState().selectBible(b.id)}
+                          className={cn(
+                            "flex w-full flex-col gap-1 rounded-md border p-2 text-left transition-colors",
+                            active
+                              ? "border-sky-500/50 bg-sky-500/12"
+                              : "border-border/60 bg-card/60 hover:bg-muted/40"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="truncate text-xs font-semibold text-foreground">
+                              {b.vname || b.name}
+                            </span>
+                            <span className="shrink-0 font-mono text-[0.6rem] text-muted-foreground">
+                              {b.abbreviation}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {cap.hasTextAndAudio ? (
+                              <Badge variant="secondary" className="h-4 bg-emerald-500/15 px-1.5 text-[0.58rem] text-emerald-300">
+                                Text+Audio
+                              </Badge>
+                            ) : cap.hasAudio ? (
+                              <Badge variant="outline" className="h-4 px-1.5 text-[0.58rem] text-sky-300">
+                                Audio only
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="h-4 px-1.5 text-[0.58rem]">
+                                Text only
+                              </Badge>
+                            )}
+                            {cap.hasTimestamps && (
+                              <Badge variant="outline" className="h-4 gap-0.5 border-amber-500/40 px-1.5 text-[0.58rem] text-amber-300">
+                                <ClockIcon className="size-2.5" />
+                                Timed
+                              </Badge>
+                            )}
+                            {cap.isDownloadable && (
+                              <Badge variant="outline" className="h-4 gap-0.5 px-1.5 text-[0.58rem]">
+                                <DownloadIcon className="size-2.5" />
+                                Downloadable
+                              </Badge>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                    {!isLoadingBibles && bibles.length === 0 && (
+                      <p className="p-3 text-center text-[0.68rem] text-muted-foreground">
+                        {selectedLanguageCode
+                          ? "No Bibles returned for this language."
+                          : "Select a language on the left to list its Bibles."}
+                      </p>
+                    )}
+                  </div>
+                </ScrollArea>
+              </div>
+            </div>
+
+            {/* Step 3: Chapter Transport + Synchronized Verse Reader */}
+            {selectedBible && (
+              <div className="space-y-2.5 rounded-xl border border-border/80 bg-card/60 p-3">
+                {/* Book & Chapter selectors + Go Live shortcut */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Select
+                      value={selectedBookId ?? ""}
+                      onValueChange={(bookId) => {
+                        const b = selectedBible.books.find((x) => x.bookId === bookId)
+                        void useAudioModeStore
+                          .getState()
+                          .loadChapter(bookId, b?.chapters[0] ?? 1, { autoPlay: false })
+                      }}
+                    >
+                      <SelectTrigger className="h-7 w-44 text-xs">
+                        <SelectValue placeholder="Select Book" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {selectedBible.books.map((b) => (
+                          <SelectItem key={b.bookId} value={b.bookId}>
+                            {b.name} ({b.bookId})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    <Select
+                      value={String(selectedChapter)}
+                      onValueChange={(chap) => {
+                        if (!selectedBookId) return
+                        void useAudioModeStore
+                          .getState()
+                          .loadChapter(selectedBookId, Number.parseInt(chap, 10) || 1, {
+                            autoPlay: false,
+                          })
+                      }}
+                    >
+                      <SelectTrigger className="h-7 w-24 text-xs">
+                        <SelectValue placeholder="Ch." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(selectedBookMeta?.chapters ?? [1]).map((ch) => (
+                          <SelectItem key={ch} value={String(ch)}>
+                            Ch. {ch}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    {chapterBundle && (
+                      <span className="text-[0.65rem] text-muted-foreground">
+                        {chapterBundle.audioUrl
+                          ? `~${formatBytesCompact(chapterBundle.estimatedBytes)} · ${
+                              chapterBundle.timestamps.length > 0
+                                ? `${chapterBundle.timestamps.length} verse timings`
+                                : "Manual verse selection (no timestamps)"
+                            }`
+                          : "Text only (no audio stream)"}
+                      </span>
+                    )}
+                  </div>
+
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    onClick={() => {
+                      const verseData = useAudioModeStore.getState().deriveCurrentVerseRenderData()
+                      useBroadcastStore.getState().setLive(true)
+                      if (verseData) {
+                        useBroadcastStore.getState().setLiveVerse(verseData)
+                      }
+                    }}
+                  >
+                    <TvIcon className="size-3" />
+                    Send to Live &amp; NDI
+                  </Button>
+                </div>
+
+                {/* Transport Controls Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-2.5 py-2">
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Previous Chapter"
+                      onClick={() => void useAudioModeStore.getState().prevChapter()}
+                    >
+                      <ChevronLeftIcon className="size-3.5" />
+                    </Button>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Previous Verse"
+                      disabled={!chapterBundle || chapterBundle.verses.length === 0}
+                      onClick={() => useAudioModeStore.getState().prevVerse()}
+                    >
+                      <SkipBackIcon className="size-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={!chapterBundle?.audioUrl || isLoadingChapter}
+                      className="h-7 gap-1.5 bg-sky-600 px-3 text-xs text-white hover:bg-sky-500"
+                      onClick={() => {
+                        if (isPlaying) {
+                          useAudioModeStore.getState().pause()
+                        } else {
+                          useAudioModeStore.getState().requestPlay()
+                        }
+                      }}
+                    >
+                      {isPlaying ? (
+                        <>
+                          <PauseIcon className="size-3.5" />
+                          Pause
+                        </>
+                      ) : (
+                        <>
+                          <PlayIcon className="size-3.5" />
+                          Play Chapter
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Next Verse"
+                      disabled={!chapterBundle || chapterBundle.verses.length === 0}
+                      onClick={() => useAudioModeStore.getState().nextVerse()}
+                    >
+                      <SkipForwardIcon className="size-3.5" />
+                    </Button>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Next Chapter"
+                      onClick={() => void useAudioModeStore.getState().nextChapter(false)}
+                    >
+                      <ChevronRightIcon className="size-3.5" />
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="font-mono text-[0.68rem] tabular-nums text-muted-foreground">
+                      {formatSeconds(currentTimeSec)} / {formatSeconds(durationSec)}
+                    </span>
+
+                    <Select
+                      value={String(playbackRate)}
+                      onValueChange={(v) =>
+                        useAudioModeStore.getState().setPlaybackRate(Number.parseFloat(v) || 1)
+                      }
+                    >
+                      <SelectTrigger className="h-6 w-16 text-[0.68rem]" title="Playback Speed">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="0.75">0.75x</SelectItem>
+                        <SelectItem value="1">1.0x</SelectItem>
+                        <SelectItem value="1.25">1.25x</SelectItem>
+                        <SelectItem value="1.5">1.5x</SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    <div className="flex w-24 items-center gap-1.5" title="Audio Volume">
+                      <Volume2Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                      <Slider
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={[Math.round(volume * 100)]}
+                        onValueChange={([v]) => useAudioModeStore.getState().setVolume(v / 100)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Verses / Fallback Display */}
+                <ScrollArea className="h-48 rounded-lg border border-border/60 bg-background/60 p-2">
+                  {isLoadingChapter ? (
+                    <div className="flex h-36 items-center justify-center gap-2 text-xs text-muted-foreground">
+                      <Loader2Icon className="size-4 animate-spin text-sky-400" />
+                      <span>Loading chapter from Bible Brain...</span>
+                    </div>
+                  ) : !chapterBundle ? (
+                    <p className="p-4 text-center text-xs text-muted-foreground">
+                      Select a book and chapter above.
+                    </p>
+                  ) : chapterBundle.verses.length === 0 ? (
+                    <div className="flex h-36 flex-col items-center justify-center gap-1.5 text-center text-xs">
+                      <Badge variant="outline" className="border-sky-500/40 text-sky-300">
+                        Audio Only — No Matching Text Fileset
+                      </Badge>
+                      <p className="max-w-md text-muted-foreground">
+                        {selectedBible.vname || selectedBible.name} provides spoken audio for{" "}
+                        <strong>
+                          {chapterBundle.bookName} {chapterBundle.chapter}
+                        </strong>{" "}
+                        without a matching text fileset from the same version. Lifestone never mixes text from a different Bible version.
+                      </p>
+                    </div>
+                  ) : (
+                    <div
+                      dir={activeTypography.direction}
+                      style={{
+                        fontFamily: activeTypography.fontFamily
+                          ? `"${activeTypography.fontFamily}", serif`
+                          : undefined,
+                      }}
+                      className="space-y-1"
+                    >
+                      {!chapterBundle.audioUrl && (
+                        <div className="mb-2 flex items-center gap-1.5 rounded border border-border/60 bg-muted/30 px-2.5 py-1 text-[0.68rem] text-muted-foreground">
+                          <BookOpenIcon className="size-3" />
+                          <span>Text only for this chapter — click any verse to display on screen.</span>
+                        </div>
+                      )}
+                      {chapterBundle.verses.map((v, idx) => {
+                        const isActive = idx === activeVerseIndex
+                        return (
+                          <div
+                            key={`${v.verseLabel}-${idx}`}
+                            onClick={() => useAudioModeStore.getState().selectVerseManually(idx)}
+                            className={cn(
+                              "flex cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",
+                              isActive
+                                ? "border border-sky-500/50 bg-sky-500/15 text-foreground"
+                                : "border border-transparent text-foreground/80 hover:bg-muted/40"
+                            )}
+                          >
+                            <span className="shrink-0 font-mono text-xs font-semibold text-sky-400">
+                              {v.verseLabel}
+                            </span>
+                            <p className="flex-1 leading-relaxed">{v.text}</p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </ScrollArea>
+
+                {/* Active Bible Copyright & Mandatory Source Attribution (Requirement 7) */}
+                {copyright && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-[0.65rem] text-muted-foreground">
+                    <span className="line-clamp-2 flex-1">
+                      {copyright.copyrightText} · <strong>{BIBLE_BRAIN_SOURCE_CREDIT}</strong>
+                    </span>
+                    <span>
+                      {chapterBundle?.canPersistOffline ? "Offline-permitted fileset" : "Stream-only (in-memory buffer)"}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

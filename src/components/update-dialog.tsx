@@ -8,6 +8,10 @@ import {
   ExternalLinkIcon,
   InfoIcon,
   GraduationCapIcon,
+  ShieldCheckIcon,
+  PauseCircleIcon,
+  RocketIcon,
+  ZapIcon,
 } from "lucide-react"
 import {
   Dialog,
@@ -20,17 +24,31 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ReleaseNotesView } from "@/components/release-notes-view"
 import { useUpdateStore } from "@/stores"
+import { formatMegabytes } from "@/stores/update-store"
 import { useTutorialStore } from "@/stores/tutorial-store"
 
 export function UpdateDialog() {
   const isDialogOpen = useUpdateStore((s) => s.isDialogOpen)
   const closeDialog = useUpdateStore((s) => s.closeDialog)
   const currentVersion = useUpdateStore((s) => s.currentVersion)
+  const editionInfo = useUpdateStore((s) => s.editionInfo)
   const latestRelease = useUpdateStore((s) => s.latestRelease)
+  const smartPlan = useUpdateStore((s) => s.smartPlan)
   const hasUpdate = useUpdateStore((s) => s.hasUpdate)
   const isChecking = useUpdateStore((s) => s.isChecking)
   const lastCheckedAt = useUpdateStore((s) => s.lastCheckedAt)
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates)
+
+  const downloadStatus = useUpdateStore((s) => s.downloadStatus)
+  const downloadedBytes = useUpdateStore((s) => s.downloadedBytes)
+  const totalBytes = useUpdateStore((s) => s.totalBytes)
+  const downloadPercent = useUpdateStore((s) => s.downloadPercent)
+  const downloadError = useUpdateStore((s) => s.downloadError)
+  const approveAndStartSmartDownload = useUpdateStore(
+    (s) => s.approveAndStartSmartDownload
+  )
+  const pauseSmartDownload = useUpdateStore((s) => s.pauseSmartDownload)
+  const installReadyUpdateNow = useUpdateStore((s) => s.installReadyUpdateNow)
 
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -43,41 +61,57 @@ export function UpdateDialog() {
 
   const handleManualCheck = async () => {
     setFeedback(null)
-    const update = await checkForUpdates()
+    const update = await checkForUpdates(false)
     if (!update) {
       setFeedback("You're on the latest version!")
       setTimeout(() => setFeedback(null), 3000)
     }
   }
 
+  const planSizeLabel = smartPlan ? formatMegabytes(smartPlan.asset.size) : null
+  const savedSizeLabel =
+    smartPlan && smartPlan.savedBytes > 0
+      ? formatMegabytes(smartPlan.savedBytes)
+      : null
+  const remainingBytes =
+    smartPlan && downloadedBytes > 0
+      ? Math.max(0, smartPlan.asset.size - downloadedBytes)
+      : smartPlan?.asset.size ?? 0
+
   return (
     <Dialog open={isDialogOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="sm:max-w-lg w-[92vw]">
         <DialogHeader>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
               {hasUpdate ? (
-                <SparklesIcon className="size-4 animate-spin text-rose-500" />
+                <SparklesIcon className="size-4 text-rose-500" />
               ) : (
                 <CheckCircle2Icon className="size-4 text-emerald-500" />
               )}
             </div>
             <div>
               <DialogTitle className="text-base font-semibold">
-                {hasUpdate ? "New Release Available" : "Notifications & Updates"}
+                {hasUpdate
+                  ? "Smart In-App Update Available"
+                  : "Notifications & Updates"}
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Current installed version: v{currentVersion}
+                Installed: v{currentVersion} (
+                {editionInfo.edition === "lite"
+                  ? "Lite Edition"
+                  : "Standard GPU Edition"}
+                )
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
         {hasUpdate && latestRelease ? (
-          <div className="space-y-4 pt-2">
+          <div className="space-y-4 pt-1">
             {/* Version announcement banner */}
             <div className="space-y-1.5 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                   <span className="size-2 animate-pulse rounded-full bg-rose-500" />
                   {latestRelease.title}
@@ -90,10 +124,144 @@ export function UpdateDialog() {
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                A new version has been published. Download the latest installer
-                from our website to upgrade your system.
+                Upgrade directly inside Lifestone in the background while keeping
+                your existing Bible translations, themes, sessions, and local AI
+                models intact.
               </p>
             </div>
+
+            {/* Smart Update Explicit Data Permission & Progress Box */}
+            {smartPlan ? (
+              <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <ZapIcon className="size-3.5 text-emerald-400" />
+                    <span className="text-xs font-semibold text-foreground">
+                      {smartPlan.kind === "smart-delta"
+                        ? "Smart Delta Package (Keeps Local AI Models)"
+                        : smartPlan.kind === "lite"
+                          ? "Lifestone Lite Compact Update"
+                          : "Verified In-App Installer"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Badge className="bg-emerald-600/90 font-mono text-[0.65rem] text-white hover:bg-emerald-600">
+                      {planSizeLabel}
+                    </Badge>
+                    {savedSizeLabel && (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-500/40 text-[0.62rem] text-emerald-300"
+                      >
+                        Saves {savedSizeLabel}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                {downloadStatus === "idle" && (
+                  <div className="space-y-2.5">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      <strong className="text-foreground">Data Permission:</strong>{" "}
+                      Allow Lifestone to use{" "}
+                      <strong className="text-emerald-300">{planSizeLabel}</strong>{" "}
+                      of internet data to download{" "}
+                      <strong>v{latestRelease.version}</strong> in the background?
+                      {smartPlan.kind === "smart-delta" &&
+                        " Your existing 290+ MB local AI engine stays on your PC so you don't re-download 317 MB."}
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={() => void approveAndStartSmartDownload()}
+                      className="w-full gap-2 bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-500"
+                    >
+                      <ShieldCheckIcon className="size-3.5" />
+                      Approve {planSizeLabel} &amp; Update in Background
+                    </Button>
+                  </div>
+                )}
+
+                {downloadStatus === "downloading" && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-emerald-300">
+                        Downloading in background…
+                      </span>
+                      <span className="font-mono text-[0.68rem] text-muted-foreground">
+                        {formatMegabytes(downloadedBytes)} /{" "}
+                        {formatMegabytes(totalBytes || smartPlan.asset.size)} (
+                        {Math.round(downloadPercent)}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-background/80">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-all duration-200"
+                        style={{
+                          width: `${Math.max(3, Math.min(100, downloadPercent))}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[0.65rem] text-muted-foreground">
+                        You can close this window and keep projecting while it
+                        finishes.
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => void pauseSmartDownload()}
+                        className="gap-1 text-[0.65rem]"
+                      >
+                        <PauseCircleIcon className="size-3" />
+                        Pause
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {(downloadStatus === "paused" || downloadStatus === "error") && (
+                  <div className="space-y-2.5">
+                    <p className="text-xs text-amber-300">
+                      {downloadStatus === "paused"
+                        ? `Download paused at ${formatMegabytes(downloadedBytes)}. Progress is saved — resume using the remaining ${formatMegabytes(remainingBytes)}.`
+                        : downloadError || "Download interrupted."}
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={() => void approveAndStartSmartDownload()}
+                      className="w-full gap-2 bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-500"
+                    >
+                      <DownloadIcon className="size-3.5" />
+                      Resume Update ({formatMegabytes(remainingBytes)} remaining)
+                    </Button>
+                  </div>
+                )}
+
+                {(downloadStatus === "ready-to-install" ||
+                  downloadStatus === "applying") && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
+                      <CheckCircle2Icon className="size-4 shrink-0 text-emerald-400" />
+                      <span>
+                        Update verified &amp; ready! Click below to apply v
+                        {latestRelease.version} and restart Lifestone.
+                      </span>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={downloadStatus === "applying"}
+                      onClick={() => void installReadyUpdateNow()}
+                      className="w-full gap-2 bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-500"
+                    >
+                      <RocketIcon className="size-3.5" />
+                      {downloadStatus === "applying"
+                        ? "Applying Smart Update & Restarting…"
+                        : `Install v${latestRelease.version} & Restart Now`}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : null}
 
             {/* Release notes scrollbox */}
             {latestRelease.notes && (
@@ -102,25 +270,19 @@ export function UpdateDialog() {
                   <InfoIcon className="size-3.5" />
                   <span>What&apos;s New in this Release:</span>
                 </div>
-                <div className="custom-scroll h-52 w-full overflow-y-auto rounded-md border border-border bg-muted/20 p-3.5">
+                <div className="custom-scroll h-40 w-full overflow-y-auto rounded-md border border-border bg-muted/20 p-3.5">
                   <ReleaseNotesView notes={latestRelease.notes} />
                 </div>
               </div>
             )}
 
-            {/* Persistent Red Dot Notice */}
-            <div className="rounded-md bg-muted/40 px-3 py-2 text-[0.7rem] text-muted-foreground">
-              💡 <strong>Note:</strong> The red notification dot on your toolbar
-              will remain active until you install this update on your computer.
-            </div>
-
             {/* Actions */}
-            <div className="flex items-center justify-between gap-3 pt-2">
+            <div className="flex items-center justify-between gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleManualCheck}
-                disabled={isChecking}
+                disabled={isChecking || downloadStatus === "downloading"}
                 className="gap-1.5 text-xs"
               >
                 <RefreshCwIcon
@@ -133,56 +295,71 @@ export function UpdateDialog() {
                 <Button
                   variant="ghost"
                   size="sm"
+                  onClick={handleOpenRelease}
+                  className="gap-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <span>Full Website Installer</span>
+                  <ExternalLinkIcon className="size-3 opacity-70" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={closeDialog}
                   className="text-xs"
                 >
-                  Close
-                </Button>
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={handleOpenRelease}
-                  className="gap-1.5 bg-rose-600 text-xs font-medium text-white shadow-sm hover:bg-rose-500"
-                >
-                  <DownloadIcon className="size-3.5" />
-                  Download Update
-                  <ExternalLinkIcon className="size-3 opacity-70" />
+                  {downloadStatus === "downloading"
+                    ? "Run in Background"
+                    : "Close"}
                 </Button>
               </div>
             </div>
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card */}
+            {/* Feature Spotlight Card for v1.3.0 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
-                <span className="flex size-2 rounded-full bg-cyan-400 animate-pulse" />
+                <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.2.0 • Spanish Bible Update
+                  What&apos;s New in v1.3.0 • Motion Themes, World &amp; Audio
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Nueva Traducción BibliaTodo (NTBT), 2,900+ Hymns &amp; HDMI Auto-Detect
+                Motion Video Backgrounds, 438 Regional Bibles, Audio Mode &amp; Smart
+                Updates
               </h4>
-              <ul className="text-xs text-muted-foreground space-y-2 pt-1">
+              <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
-                  <span className="text-rose-400">🇪🇸</span>
-                  <span><strong>New Spanish Bible (NTBT):</strong> Full offline <em>Santa Biblia, Nueva Traducción BibliaTodo (NTBT)</em> with Spanish book recognition (<em>Juan 3:16</em>, <em>Salmos 23</em>, <em>Génesis 1:1</em>) and one-click translation toggle.</span>
+                  <span className="text-amber-400">🎬</span>
+                  <span>
+                    <strong>Motion Video Theme Backgrounds:</strong> Add looping,
+                    full-frame uncropped worship videos in Theme Designer, gently
+                    dimmed so live Scriptures shine cleanly on top.
+                  </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-cyan-400">🎵</span>
-                  <span><strong>Church Hymnal:</strong> Over 2,900 hymns from Gospel Hymn Book (GHS), CAC &amp; classic hymnals with instant lyric search and live projection.</span>
+                  <span className="text-emerald-400">🌍</span>
+                  <span>
+                    <strong>World Mode &amp; Audio Mode:</strong> Access 438
+                    cleared offline regional Bible packs plus synchronized chapter
+                    audio narration with auto-advancing verses.
+                  </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-emerald-400">⚡</span>
-                  <span><strong>Plug-and-Play HDMI:</strong> Automatic display detection for church projectors and TVs. Just plug in and Lifestone asks which screen to use.</span>
+                  <span className="text-cyan-400">⚡</span>
+                  <span>
+                    <strong>Smart ~30 MB Updates &amp; Lite Full Parity:</strong>{" "}
+                    Upgrade inside the app with explicit MB data consent (keeping
+                    existing AI models), and run every feature smoothly on
+                    low-spec Lite laptops.
+                  </span>
                 </li>
               </ul>
               <div className="pt-2">
                 <Button
                   size="sm"
                   variant="outline"
-                  className="w-full gap-2 text-xs border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10 cursor-pointer"
+                  className="w-full cursor-pointer gap-2 border-cyan-500/40 text-xs text-cyan-300 hover:bg-cyan-500/10"
                   onClick={() => {
                     closeDialog()
                     useTutorialStore.getState().startTutorial()
@@ -196,7 +373,8 @@ export function UpdateDialog() {
 
             <div className="space-y-1 rounded-lg border border-border bg-muted/20 p-3 text-center">
               <p className="text-xs text-muted-foreground">
-                You are currently running the latest official release: <strong>v{currentVersion}</strong>
+                You are currently running the latest official release:{" "}
+                <strong>v{currentVersion}</strong>
               </p>
               {lastCheckedAt && (
                 <p className="text-[0.65rem] text-muted-foreground/70">

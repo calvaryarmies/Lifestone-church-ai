@@ -2,6 +2,10 @@ import { useRef, useEffect, useState, useCallback, memo } from "react"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { readFile } from "@tauri-apps/plugin-fs"
 import { renderVerse } from "@/lib/verse-renderer"
+import {
+  acquireThemeVideo,
+  type ThemeVideoHandle,
+} from "@/lib/theme-video-pool"
 import type { BroadcastTheme, VerseRenderData, MediaItem } from "@/types/broadcast"
 import { cn } from "@/lib/utils"
 
@@ -9,6 +13,7 @@ interface CanvasVerseProps {
   theme: BroadcastTheme
   verse: VerseRenderData | null
   media?: MediaItem | null
+  animateVideo?: boolean
   className?: string
 }
 
@@ -86,15 +91,18 @@ export const CanvasVerse = memo(function CanvasVerse({
   theme,
   verse,
   media,
+  animateVideo = true,
   className,
 }: CanvasVerseProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const themeVideoRef = useRef<ThemeVideoHandle | null>(null)
 
   const [mediaReady, setMediaReady] = useState(false)
-  const mediaSrc = useMediaSrc(media)
+  const [themeVideoReady, setThemeVideoReady] = useState(false)
+  const mediaSrc = useMediaSrc(media ?? null)
 
   // Cleanup video when media changes
   useEffect(() => {
@@ -147,6 +155,7 @@ export const CanvasVerse = memo(function CanvasVerse({
     renderVerse(ctx, theme, verse, {
       scale,
       imageCache: imageCacheRef.current,
+      videoElement: themeVideoRef.current?.getElement() ?? null,
     })
 
     if (!verse && !media) {
@@ -186,6 +195,57 @@ export const CanvasVerse = memo(function CanvasVerse({
     img.onerror = () => console.warn("[CanvasVerse] Theme bg failed:", url.slice(0, 80))
     img.src = url
   }, [theme.background, drawText])
+
+  const themeVideoUrl =
+    !media && theme.background.type === "video" && theme.background.video?.url
+      ? theme.background.video.url
+      : ""
+  const themeVideoLoop = theme.background.video?.loop ?? true
+
+  useEffect(() => {
+    if (!themeVideoUrl) {
+      themeVideoRef.current?.release()
+      themeVideoRef.current = null
+      setThemeVideoReady(false)
+      return
+    }
+
+    const handle = acquireThemeVideo(themeVideoUrl, {
+      loop: themeVideoLoop,
+      muted: true,
+      controlAudio: false,
+      onReady: () => {
+        setThemeVideoReady(true)
+        drawText()
+      },
+    })
+    themeVideoRef.current = handle
+    if (handle.isReady()) {
+      setThemeVideoReady(true)
+    }
+
+    return () => {
+      handle.release()
+      if (themeVideoRef.current === handle) {
+        themeVideoRef.current = null
+      }
+    }
+  }, [themeVideoUrl, themeVideoLoop, drawText])
+
+  useEffect(() => {
+    if (!themeVideoUrl || !themeVideoReady || !animateVideo || media) return
+    let rafId: number
+    let lastDraw = 0
+    const tick = (now: number) => {
+      if (now - lastDraw >= 40) {
+        lastDraw = now
+        drawText()
+      }
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [themeVideoUrl, themeVideoReady, animateVideo, media, drawText])
 
   useEffect(() => {
     if (!verse) return

@@ -20,19 +20,19 @@ import { usePlatform, type Platform } from "../../_lib/use-platform";
 import { SITE } from "../../_lib/site";
 import { cn } from "../../_lib/utils";
 
-export const CURRENT_VERSION = "v1.2.0";
+export const CURRENT_VERSION = "v1.3.0";
 
 export const DEFAULT_URLS: Record<"windows" | "windowsLite" | "mac" | "linux" | "other", string> = {
   windows:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.2.0/Lifestone_1.2.0_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_x64-setup.exe",
   windowsLite:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.2.0/Lifestone.Lite_1.2.0_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone.Lite_1.3.0_x64-setup.exe",
   mac:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.2.0/Lifestone_1.2.0_aarch64.dmg",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_aarch64.dmg",
   linux:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.2.0/Lifestone_1.2.0_amd64.deb",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_amd64.deb",
   other:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.2.0/Lifestone_1.2.0_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_x64-setup.exe",
 };
 
 // Direct browser download trigger via invisible anchor
@@ -133,11 +133,12 @@ export function DownloadButton({
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             assets.find((a: any) => a.name?.endsWith(".AppImage"));
         } else {
-          // Standard Windows (Full GPU/AI build ~330 MB — NEVER fall back to Lite!)
+          // Standard Windows (Full GPU/AI build ~317 MB — NEVER fall back to Lite or Smart-Update delta!)
           targetAsset = assets.find(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (a: any) =>
               !a.name?.toLowerCase().includes("lite") &&
+              !a.name?.toLowerCase().includes("smart-update") &&
               (a.name?.endsWith("setup.exe") || a.name?.endsWith(".exe"))
           );
         }
@@ -275,7 +276,7 @@ export function DownloadButton({
                 <div className="flex items-start gap-2">
                   <span className="text-emerald-400 text-base">⚡</span>
                   <span>
-                    <strong>Two Editions Ready:</strong> Standard (~330 MB for Core i3/i5/i7, Ryzen &amp; GPU) and Lite (~114 MB for Intel Pentium &amp; Celeron PCs).
+                    <strong>Two Editions Ready:</strong> Standard (~317 MB for Core i3/i5/i7, Ryzen &amp; GPU) and Lite (~32 MB for Intel Pentium &amp; Celeron PCs — full features minus heavy local GPU AI).
                   </span>
                 </div>
               </div>
@@ -371,6 +372,7 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (a: any) =>
           !a.name?.toLowerCase().includes("lite") &&
+          !a.name?.toLowerCase().includes("smart-update") &&
           (a.name?.endsWith("setup.exe") || a.name?.endsWith(".exe"))
       );
 
