@@ -278,9 +278,9 @@ describe("Theme Designer Motion Video Background rendering & Scripture overlay",
     expect(drawImageCalls[1].w).toBeCloseTo(1440, 1)
     expect(drawImageCalls[1].h).toBeCloseTo(1080, 1)
     expect(drawImageCalls[1].x).toBeCloseTo(240, 1) // centered (1920 - 1440) / 2, zero cut-off!
-    expect(drawImageCalls[1].filter).toContain("brightness(0.62)")
 
-    // Dark scrim tint applied over video
+    // Hardware-fast brightness dimming + dark scrim tint applied over video
+    expect(fillRectCalls.some((c) => c.fillStyle === "rgba(0, 0, 0, 0.38)")).toBe(true)
     expect(fillRectCalls.some((c) => c.fillStyle === "#00000059")).toBe(true)
 
     // Scripture reference & verse text overlaid right on top of the dimmed video!

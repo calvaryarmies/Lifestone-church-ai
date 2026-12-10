@@ -475,3 +475,28 @@ pub fn import_theme_background_video(
     std::fs::copy(src, &dest).map_err(|e| format!("Failed to save video background: {e}"))?;
     Ok(dest.to_string_lossy().into_owned())
 }
+
+/// Read an imported motion background video as raw binary bytes over Tauri v2 IPC
+/// (`ArrayBuffer` in the WebView), guaranteeing playback regardless of `plugin-fs` runtime scopes.
+#[tauri::command]
+pub fn read_theme_background_video(path: String) -> Result<tauri::ipc::Response, String> {
+    use std::path::Path;
+
+    let p = Path::new(path.trim());
+    if !p.exists() || !p.is_file() {
+        return Err(format!("Motion background video not found at '{}'.", p.display()));
+    }
+
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    const ALLOWED_EXTS: &[&str] = &["mp4", "webm", "mov", "m4v", "ogv", "mkv", "avi"];
+    if !ALLOWED_EXTS.contains(&ext.as_str()) {
+        return Err(format!("Unsupported video file extension '.{ext}'."));
+    }
+
+    let bytes = std::fs::read(p).map_err(|e| format!("Failed reading video file: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}

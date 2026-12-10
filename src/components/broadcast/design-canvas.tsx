@@ -107,6 +107,7 @@ export function DesignCanvas() {
     canvas.setDimensions({ width: cw, height: ch })
 
     // Create workspace rect (the 1920x1080 "page")
+    // objectCaching MUST be false so live 24-30fps motion video background bitmaps repaint every frame!
     const workspace = new fabric.Rect({
       width: WS_WIDTH,
       height: WS_HEIGHT,
@@ -114,6 +115,7 @@ export function DesignCanvas() {
       selectable: false,
       hasControls: false,
       hoverCursor: "default",
+      objectCaching: false,
       shadow: new fabric.Shadow({ color: "rgba(0,0,0,0.4)", blur: 20 }),
     })
     canvas.add(workspace)
@@ -278,6 +280,9 @@ export function DesignCanvas() {
         const currentTheme = latestThemeRef.current
         const vid = handle.getElement()
         if (ws && canvas && currentTheme && vid) {
+          if (vid.paused && !vid.ended) {
+            void vid.play().catch(() => {})
+          }
           const { bitmap } = renderThemeBitmap(
             currentTheme,
             imageCacheRef.current,
@@ -289,6 +294,7 @@ export function DesignCanvas() {
               source: bitmap,
               repeat: "no-repeat",
             }),
+            dirty: true,
           })
           canvas.requestRenderAll()
         }
@@ -442,6 +448,7 @@ async function syncThemeToCanvas(
       source: bitmap,
       repeat: "no-repeat",
     }),
+    dirty: true,
   })
 
   if (!metrics) return

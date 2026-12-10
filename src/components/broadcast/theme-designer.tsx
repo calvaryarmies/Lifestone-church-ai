@@ -80,10 +80,10 @@ export function ThemeDesigner() {
 
           {/* 3-panel layout */}
           <div
-            className="min-h-0 flex-1"
+            className="min-h-0 min-w-0 flex-1 overflow-hidden"
             style={{
               display: "grid",
-              gridTemplateColumns: "260px 1fr 320px",
+              gridTemplateColumns: "260px minmax(0, 1fr) 348px",
             }}
           >
             {/* Left: Theme Library */}

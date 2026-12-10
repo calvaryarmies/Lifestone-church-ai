@@ -101,8 +101,13 @@ export const CanvasVerse = memo(function CanvasVerse({
   const themeVideoRef = useRef<ThemeVideoHandle | null>(null)
 
   const [mediaReady, setMediaReady] = useState(false)
-  const [themeVideoReady, setThemeVideoReady] = useState(false)
+  const [themeVideoSrc, setThemeVideoSrc] = useState<string | null>(null)
   const mediaSrc = useMediaSrc(media ?? null)
+  const hasDomThemeVideo =
+    !media &&
+    theme.background.type === "video" &&
+    Boolean(theme.background.video?.url) &&
+    Boolean(themeVideoSrc)
 
   // Cleanup video when media changes
   useEffect(() => {
@@ -156,6 +161,7 @@ export const CanvasVerse = memo(function CanvasVerse({
       scale,
       imageCache: imageCacheRef.current,
       videoElement: themeVideoRef.current?.getElement() ?? null,
+      skipBackground: hasDomThemeVideo,
     })
 
     if (!verse && !media) {
@@ -167,7 +173,7 @@ export const CanvasVerse = memo(function CanvasVerse({
       ctx.fillText("Standby · Select a verse or media", displayW / 2, displayH / 2)
       ctx.restore()
     }
-  }, [theme, verse, media, mediaReady])
+  }, [theme, verse, media, mediaReady, hasDomThemeVideo])
 
   useEffect(() => {
     const container = containerRef.current
@@ -206,7 +212,7 @@ export const CanvasVerse = memo(function CanvasVerse({
     if (!themeVideoUrl) {
       themeVideoRef.current?.release()
       themeVideoRef.current = null
-      setThemeVideoReady(false)
+      setThemeVideoSrc(null)
       return
     }
 
@@ -215,13 +221,12 @@ export const CanvasVerse = memo(function CanvasVerse({
       muted: true,
       controlAudio: false,
       onReady: () => {
-        setThemeVideoReady(true)
-        drawText()
+        setThemeVideoSrc(handle.getPlayableUrl())
       },
     })
     themeVideoRef.current = handle
-    if (handle.isReady()) {
-      setThemeVideoReady(true)
+    if (handle.getPlayableUrl()) {
+      setThemeVideoSrc(handle.getPlayableUrl())
     }
 
     return () => {
@@ -230,22 +235,7 @@ export const CanvasVerse = memo(function CanvasVerse({
         themeVideoRef.current = null
       }
     }
-  }, [themeVideoUrl, themeVideoLoop, drawText])
-
-  useEffect(() => {
-    if (!themeVideoUrl || !themeVideoReady || !animateVideo || media) return
-    let rafId: number
-    let lastDraw = 0
-    const tick = (now: number) => {
-      if (now - lastDraw >= 40) {
-        lastDraw = now
-        drawText()
-      }
-      rafId = requestAnimationFrame(tick)
-    }
-    rafId = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(rafId)
-  }, [themeVideoUrl, themeVideoReady, animateVideo, media, drawText])
+  }, [themeVideoUrl, themeVideoLoop])
 
   useEffect(() => {
     if (!verse) return
@@ -268,6 +258,63 @@ export const CanvasVerse = memo(function CanvasVerse({
         aspectRatio: `${theme.resolution.width} / ${theme.resolution.height}`,
       }}
     >
+      {/* THEME MOTION VIDEO BACKGROUND LAYER (Scripture overlays on top at zIndex 5!) */}
+      {hasDomThemeVideo && theme.background.video && (
+        <div
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+          style={{ zIndex: 1, background: "#090d16" }}
+        >
+          {theme.background.video.fit === "contain" && (
+            <video
+              key={`${themeVideoSrc}-ambient`}
+              src={themeVideoSrc!}
+              muted
+              playsInline
+              loop={theme.background.video.loop}
+              autoPlay={animateVideo}
+              className="absolute inset-0 h-full w-full object-cover opacity-45"
+              style={{
+                filter: `blur(20px) brightness(${Math.max(0.2, (theme.background.video.brightness / 100) * 0.55)})`,
+              }}
+            />
+          )}
+          <video
+            key={themeVideoSrc!}
+            src={themeVideoSrc!}
+            muted
+            playsInline
+            loop={theme.background.video.loop}
+            autoPlay={animateVideo}
+            preload="auto"
+            onLoadedData={(e) => {
+              if (animateVideo) {
+                e.currentTarget.play().catch(() => {})
+              }
+            }}
+            className="relative h-full w-full"
+            style={{
+              objectFit:
+                theme.background.video.fit === "stretch"
+                  ? "fill"
+                  : theme.background.video.fit === "cover"
+                    ? "cover"
+                    : "contain",
+              filter: `brightness(${theme.background.video.brightness / 100})${
+                theme.background.video.blur > 0
+                  ? ` blur(${theme.background.video.blur}px)`
+                  : ""
+              }`,
+            }}
+          />
+          {theme.background.video.tint && (
+            <div
+              className="absolute inset-0"
+              style={{ backgroundColor: theme.background.video.tint }}
+            />
+          )}
+        </div>
+      )}
+
       {/* IMAGE LAYER */}
       {media?.type === "image" && (
         <img

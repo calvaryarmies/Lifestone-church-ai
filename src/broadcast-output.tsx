@@ -244,6 +244,7 @@ export function BroadcastCanvas() {
   const currentMediaRef = useRef<MediaItem | null>(null)
   const themeVideoRef = useRef<ThemeVideoHandle | null>(null)
   const [themeVideoReady, setThemeVideoReady] = useState(false)
+  const [themeVideoSrc, setThemeVideoSrc] = useState<string | null>(null)
 
   useEffect(() => {
     currentMediaRef.current = currentMedia
@@ -342,13 +343,19 @@ export function BroadcastCanvas() {
 
     if (shouldDrawText) {
       const scale = w / theme.resolution.width
+      const useDomVideoLayer =
+        !ndiConfigRef.current.active &&
+        theme.background.type === "video" &&
+        Boolean(theme.background.video?.url) &&
+        Boolean(themeVideoSrc)
       renderVerse(ctx, theme, verse, {
         scale,
         imageCache: imageCacheRef.current,
         videoElement: themeVideoRef.current?.getElement() ?? null,
+        skipBackground: useDomVideoLayer,
       })
     }
-  }, [currentMedia])
+  }, [currentMedia, themeVideoSrc])
 
   const preloadBackgroundImage = useCallback(
     (theme: BroadcastTheme) => {
@@ -432,6 +439,7 @@ export function BroadcastCanvas() {
       themeVideoRef.current?.release()
       themeVideoRef.current = null
       setThemeVideoReady(false)
+      setThemeVideoSrc(null)
       return
     }
 
@@ -441,11 +449,15 @@ export function BroadcastCanvas() {
       controlAudio: true,
       onReady: () => {
         setThemeVideoReady(true)
+        setThemeVideoSrc(handle.getPlayableUrl())
         draw()
         pushNdiBurst()
       },
     })
     themeVideoRef.current = handle
+    if (handle.getPlayableUrl()) {
+      setThemeVideoSrc(handle.getPlayableUrl())
+    }
     if (handle.isReady()) {
       setThemeVideoReady(true)
     }
@@ -466,9 +478,16 @@ export function BroadcastCanvas() {
     })
   }, [themeVideoLoop, themeVideoMuted])
 
-  // Theme Background Video render tick (draws dimmed looping video + overlaid live Scripture)
+  // Theme Background Video NDI render tick (when NDI is active, composite video onto canvas at ~20fps;
+  // when NDI is inactive, the GPU-accelerated DOM <video> layer renders smoothly at 60fps with zero CPU loop!)
   useEffect(() => {
-    if (!activeVerse || currentMedia || !themeVideoUrl || !themeVideoReady) {
+    if (
+      !ndiConfigRef.current.active ||
+      !activeVerse ||
+      currentMedia ||
+      !themeVideoUrl ||
+      !themeVideoReady
+    ) {
       return
     }
 
@@ -690,6 +709,87 @@ export function BroadcastCanvas() {
         cursor: showControls ? "default" : "none",
       }}
     >
+      {/* Theme Motion Video Layer (plays smoothly behind live Scripture overlay when a verse is active) */}
+      {activeVerse &&
+        !currentMedia &&
+        themeVideoSrc &&
+        activeTheme?.background.type === "video" &&
+        activeTheme.background.video && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "hidden",
+              background: "#090d16",
+              pointerEvents: "none",
+            }}
+          >
+            {activeTheme.background.video.fit === "contain" && (
+              <video
+                key={`${themeVideoSrc}-proj-ambient`}
+                src={themeVideoSrc}
+                muted
+                playsInline
+                loop={activeTheme.background.video.loop}
+                autoPlay
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  opacity: 0.45,
+                  filter: `blur(24px) brightness(${Math.max(
+                    0.2,
+                    (activeTheme.background.video.brightness / 100) * 0.55
+                  )})`,
+                }}
+              />
+            )}
+            <video
+              key={`${themeVideoSrc}-proj-main`}
+              src={themeVideoSrc}
+              muted={activeTheme.background.video.muted}
+              playsInline
+              loop={activeTheme.background.video.loop}
+              autoPlay
+              preload="auto"
+              onLoadedData={(e) => {
+                e.currentTarget.play().catch(() => {})
+                draw()
+              }}
+              style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                display: "block",
+                objectFit:
+                  activeTheme.background.video.fit === "stretch"
+                    ? "fill"
+                    : activeTheme.background.video.fit === "cover"
+                      ? "cover"
+                      : "contain",
+                filter: `brightness(${
+                  activeTheme.background.video.brightness / 100
+                })${
+                  activeTheme.background.video.blur > 0
+                    ? ` blur(${activeTheme.background.video.blur}px)`
+                    : ""
+                }`,
+              }}
+            />
+            {activeTheme.background.video.tint && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  backgroundColor: activeTheme.background.video.tint,
+                }}
+              />
+            )}
+          </div>
+        )}
+
       {/* Media Layer (Image Background) */}
       {currentMedia?.type === "image" && (
         <img

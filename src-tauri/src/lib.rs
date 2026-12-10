@@ -134,6 +134,7 @@ pub fn run() {
             commands::broadcast::clear_ppt_verse,
             commands::broadcast::get_ppt_status,
             commands::broadcast::import_theme_background_video,
+            commands::broadcast::read_theme_background_video,
             commands::remote::start_osc,
             commands::remote::stop_osc,
             commands::remote::get_osc_status,

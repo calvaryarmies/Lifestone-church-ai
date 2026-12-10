@@ -1,11 +1,14 @@
-import { useState } from "react"
-import { FilmIcon, RepeatIcon, VolumeXIcon } from "lucide-react"
+import { useEffect, useState } from "react"
+import { AlertCircleIcon, FilmIcon, RepeatIcon, VolumeXIcon } from "lucide-react"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import {
   pickThemeBackgroundImage,
   pickThemeBackgroundVideo,
 } from "@/lib/theme-designer-files"
-import { extractThemeVideoFileName } from "@/lib/theme-video-pool"
+import {
+  acquireThemeVideo,
+  extractThemeVideoFileName,
+} from "@/lib/theme-video-pool"
 import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import {
@@ -331,14 +334,50 @@ function VideoSection() {
   const draftTheme = useBroadcastStore((s) => s.draftTheme)
   const update = useBroadcastStore((s) => s.updateDraftNested)
   const [pickingError, setPickingError] = useState<string | null>(null)
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null)
+  const [decodeError, setDecodeError] = useState<string | null>(null)
+  const [videoDims, setVideoDims] = useState<string | null>(null)
 
-  if (!draftTheme || !draftTheme.background.video) return null
+  const video = draftTheme?.background.video ?? null
+  const videoUrl = video?.url ?? ""
+  const videoLoop = video?.loop ?? true
 
-  const video = draftTheme.background.video
+  useEffect(() => {
+    if (!videoUrl) {
+      setPreviewSrc(null)
+      setDecodeError(null)
+      setVideoDims(null)
+      return
+    }
+
+    const syncFromHandle = (h: ReturnType<typeof acquireThemeVideo>) => {
+      setPreviewSrc(h.getPlayableUrl())
+      setDecodeError(h.getError())
+      const el = h.getElement()
+      if (el && el.videoWidth > 0 && el.videoHeight > 0) {
+        setVideoDims(`${el.videoWidth}×${el.videoHeight}`)
+      }
+    }
+
+    const handle = acquireThemeVideo(videoUrl, {
+      loop: videoLoop,
+      muted: true,
+      controlAudio: false,
+      onReady: () => syncFromHandle(handle),
+    })
+    syncFromHandle(handle)
+
+    return () => {
+      handle.release()
+    }
+  }, [videoUrl, videoLoop])
+
+  if (!draftTheme || !video) return null
+
   const hasTint = video.tint !== null
   const tint = video.tint
     ? parseColorOpacity(video.tint)
-    : { hex: "#000000", opacity: 35 }
+    : { hex: "#000000", opacity: 22 }
   const displayName = extractThemeVideoFileName(video.url)
 
   const handleChooseVideo = async () => {
@@ -355,16 +394,20 @@ function VideoSection() {
     }
   }
 
-  const applyDimPreset = (brightness: number, blur: number, tintHex: string) => {
+  const applyDimPreset = (
+    brightness: number,
+    blur: number,
+    tintHex: string | null
+  ) => {
     update("background.video.brightness", brightness)
     update("background.video.blur", blur)
     update("background.video.tint", tintHex)
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Motion Video Picker */}
-      <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-3">
+      {/* Motion Video Picker + Live Miniature Preview */}
+      <div className="flex min-w-0 flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">
           Motion Background Video
         </label>
@@ -372,25 +415,69 @@ function VideoSection() {
           variant="outline"
           size="sm"
           onClick={() => void handleChooseVideo()}
-          className="w-full justify-center gap-1.5"
+          className="w-full min-w-0 justify-center gap-1.5"
         >
-          <FilmIcon className="size-3.5 text-primary" />
-          <span>{video.url ? "Change Motion Video" : "Choose Motion Video"}</span>
+          <FilmIcon className="size-3.5 shrink-0 text-primary" />
+          <span className="truncate">
+            {video.url ? "Change Motion Video" : "Choose Motion Video"}
+          </span>
         </Button>
 
         {video.url ? (
-          <div className="flex flex-col gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-2">
-            <span className="truncate text-[0.6875rem] font-medium text-emerald-300">
-              {displayName}
-            </span>
-            <span className="text-[0.625rem] text-emerald-200/80">
-              Playing on loop · Dimmed for clean Scripture overlay
-            </span>
+          <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2">
+            {/* Live miniature 16:9 video preview */}
+            {previewSrc && !decodeError ? (
+              <div className="relative aspect-video w-full overflow-hidden rounded-md border border-border/60 bg-black">
+                <video
+                  key={previewSrc}
+                  src={previewSrc}
+                  muted
+                  loop={video.loop}
+                  autoPlay
+                  playsInline
+                  className="h-full w-full"
+                  style={{
+                    objectFit:
+                      video.fit === "stretch"
+                        ? "fill"
+                        : video.fit === "cover"
+                          ? "cover"
+                          : "contain",
+                    filter: `brightness(${video.brightness / 100}) blur(${Math.min(8, video.blur * 0.25)}px)`,
+                  }}
+                />
+                {video.tint && (
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{ backgroundColor: video.tint }}
+                  />
+                )}
+                <span className="pointer-events-none absolute right-1.5 bottom-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[0.55rem] text-emerald-300">
+                  {videoDims ? `${videoDims} · LIVE` : "LOADING…"}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="flex min-w-0 flex-col gap-0.5 px-0.5">
+              <span className="truncate text-[0.6875rem] font-medium text-emerald-300">
+                {displayName}
+              </span>
+              {decodeError ? (
+                <span className="flex items-start gap-1 text-[0.625rem] text-amber-300">
+                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0" />
+                  <span>{decodeError}</span>
+                </span>
+              ) : (
+                <span className="text-[0.625rem] text-emerald-200/80">
+                  Playing on loop · Scripture overlays cleanly on top
+                </span>
+              )}
+            </div>
           </div>
         ) : (
           <p className="text-[0.65rem] leading-relaxed text-muted-foreground">
-            Choose an MP4, WebM, or MOV worship loop. Lifestone fits it without
-            harsh cut-offs, dims it gently, and overlays live Scriptures on top.
+            Choose an MP4, WebM, or MOV worship loop. Lifestone frames it
+            cleanly without harsh cut-offs and overlays live Scriptures on top.
           </p>
         )}
 
@@ -399,27 +486,36 @@ function VideoSection() {
         )}
       </div>
 
-      {/* Quick Dimming Presets */}
-      <div className="flex flex-col gap-1.5">
+      {/* Quick Dimming Presets (2x2 clean grid — zero right clipping!) */}
+      <div className="flex min-w-0 flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">
-          Scripture Contrast Preset
+          Video Visibility &amp; Scripture Contrast
         </label>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <Button
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => applyDimPreset(62, 0, "#00000059")}
-            className="text-[0.625rem]"
+            onClick={() => applyDimPreset(96, 0, "#0000001f")}
+            className="min-w-0 text-[0.625rem]"
           >
-            Cinema Dim
+            Vivid Bright
           </Button>
           <Button
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => applyDimPreset(56, 6, "#00000066")}
-            className="text-[0.625rem]"
+            onClick={() => applyDimPreset(82, 0, "#00000038")}
+            className="min-w-0 text-[0.625rem]"
+          >
+            Balanced (Default)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => applyDimPreset(74, 6, "#00000047")}
+            className="min-w-0 text-[0.625rem]"
           >
             Soft Blur
           </Button>
@@ -427,8 +523,8 @@ function VideoSection() {
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => applyDimPreset(45, 0, "#00000080")}
-            className="text-[0.625rem]"
+            onClick={() => applyDimPreset(58, 0, "#0000006b")}
+            className="min-w-0 text-[0.625rem]"
           >
             Deep Dim
           </Button>
@@ -436,7 +532,7 @@ function VideoSection() {
       </div>
 
       {/* Fit Mode */}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">
           Framing &amp; Fit
         </label>
@@ -444,12 +540,12 @@ function VideoSection() {
           value={video.fit}
           onValueChange={(v) => update("background.video.fit", v)}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="w-full min-w-0 overflow-hidden [&>span]:truncate">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="contain">
-              Full Frame — No Cut-Off (Recommended)
+              Full Frame — No Cut-Off
             </SelectItem>
             <SelectItem value="cover">Cover — Fill Edge-to-Edge</SelectItem>
             <SelectItem value="stretch">Stretch to Screen</SelectItem>
@@ -458,17 +554,17 @@ function VideoSection() {
       </div>
 
       {/* Video Brightness / Dimming */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-muted-foreground">
-            Video Brightness (Dimming)
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="truncate text-xs font-medium text-muted-foreground">
+            Video Brightness
           </label>
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {video.brightness}%
           </span>
         </div>
         <Slider
-          min={15}
+          min={20}
           max={100}
           step={1}
           value={[video.brightness]}
@@ -477,12 +573,12 @@ function VideoSection() {
       </div>
 
       {/* Blur */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-muted-foreground">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="truncate text-xs font-medium text-muted-foreground">
             Soft Blur
           </label>
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {video.blur}px
           </span>
         </div>
@@ -496,9 +592,9 @@ function VideoSection() {
       </div>
 
       {/* Dark Scrim Tint Overlay */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-muted-foreground">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <label className="truncate text-xs font-medium text-muted-foreground">
             Dim Scrim Overlay
           </label>
           <input
@@ -506,16 +602,16 @@ function VideoSection() {
             checked={hasTint}
             onChange={(e) => {
               if (e.target.checked) {
-                update("background.video.tint", "#00000059")
+                update("background.video.tint", "#00000038")
               } else {
                 update("background.video.tint", null)
               }
             }}
-            className="h-4 w-4 rounded border-input accent-primary"
+            className="h-4 w-4 shrink-0 rounded border-input accent-primary"
           />
         </div>
         {hasTint && (
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center gap-2">
               <input
                 type="color"
@@ -526,7 +622,7 @@ function VideoSection() {
                     buildColorWithOpacity(e.target.value, tint.opacity)
                   )
                 }
-                className="h-7 w-8 cursor-pointer rounded border border-input bg-transparent p-0.5"
+                className="h-7 w-8 shrink-0 cursor-pointer rounded border border-input bg-transparent p-0.5"
               />
               <Input
                 value={tint.hex}
@@ -539,15 +635,15 @@ function VideoSection() {
                     )
                   }
                 }}
-                className="w-20 font-mono"
+                className="w-22 min-w-0 font-mono"
               />
-              <span className="text-xs tabular-nums text-muted-foreground">
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {tint.opacity}%
               </span>
             </div>
             <Slider
               min={0}
-              max={90}
+              max={85}
               step={1}
               value={[tint.opacity]}
               onValueChange={([v]) =>
@@ -562,30 +658,30 @@ function VideoSection() {
       </div>
 
       {/* Loop & Mute Controls */}
-      <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 p-2.5">
-        <label className="flex cursor-pointer items-center justify-between text-xs">
-          <span className="flex items-center gap-1.5 text-foreground">
-            <RepeatIcon className="size-3 text-muted-foreground" />
-            Loop Video Continuously
+      <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border/60 bg-muted/20 p-2.5">
+        <label className="flex min-w-0 cursor-pointer items-center justify-between gap-2 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 truncate text-foreground">
+            <RepeatIcon className="size-3 shrink-0 text-muted-foreground" />
+            <span className="truncate">Loop Video Continuously</span>
           </span>
           <input
             type="checkbox"
             checked={video.loop}
             onChange={(e) => update("background.video.loop", e.target.checked)}
-            className="h-4 w-4 rounded border-input accent-primary"
+            className="h-4 w-4 shrink-0 rounded border-input accent-primary"
           />
         </label>
 
-        <label className="flex cursor-pointer items-center justify-between text-xs">
-          <span className="flex items-center gap-1.5 text-foreground">
-            <VolumeXIcon className="size-3 text-muted-foreground" />
-            Mute Video Audio
+        <label className="flex min-w-0 cursor-pointer items-center justify-between gap-2 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 truncate text-foreground">
+            <VolumeXIcon className="size-3 shrink-0 text-muted-foreground" />
+            <span className="truncate">Mute Video Audio</span>
           </span>
           <input
             type="checkbox"
             checked={video.muted}
             onChange={(e) => update("background.video.muted", e.target.checked)}
-            className="h-4 w-4 rounded border-input accent-primary"
+            className="h-4 w-4 shrink-0 rounded border-input accent-primary"
           />
         </label>
       </div>
@@ -713,15 +809,15 @@ export function BackgroundProperties() {
   const bgType = draftTheme.background.type
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       {/* Background Type */}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">Background Type</label>
         <Select
           value={bgType}
           onValueChange={(v) => {
             update("background.type", v)
-            // Initialize gradient/image if switching to those types
+            // Initialize gradient/image/video if switching to those types
             if (v === "gradient" && !draftTheme.background.gradient) {
               update("background.gradient", {
                 type: "linear",
@@ -747,16 +843,16 @@ export function BackgroundProperties() {
                   url: "",
                   fit: "contain",
                   blur: 0,
-                  brightness: 62,
-                  tint: "#00000059",
+                  brightness: 82,
+                  tint: "#00000038",
                   loop: true,
                   muted: true,
                 })
               }
               if (!draftTheme.verseText.shadow) {
                 update("verseText.shadow", {
-                  color: "#000000b3",
-                  blur: 10,
+                  color: "#000000d9",
+                  blur: 12,
                   x: 0,
                   y: 3,
                 })
@@ -764,7 +860,7 @@ export function BackgroundProperties() {
             }
           }}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="w-full min-w-0 overflow-hidden [&>span]:truncate">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

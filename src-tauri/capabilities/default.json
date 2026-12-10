@@ -35,7 +35,9 @@
     {
       "identifier": "fs:scope",
       "allow": [
-        { "path": "$DESKTOP/Lifestone Sessions/**" }
+        { "path": "$DESKTOP/Lifestone Sessions/**" },
+        { "path": "$APPDATA/**" },
+        { "path": "$APPLOCALDATA/**" }
       ]
     },
     {

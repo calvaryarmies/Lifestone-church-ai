@@ -1,11 +1,14 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core"
 import { readFile } from "@tauri-apps/plugin-fs"
 
 interface PooledThemeVideo {
   key: string
-  blobUrl: string | null
+  playableUrl: string | null
+  isOwnedBlob: boolean
   video: HTMLVideoElement | null
   ready: boolean
   failed: boolean
+  errorMessage: string | null
   refCount: number
   listeners: Set<() => void>
   cleanupTimer: ReturnType<typeof setTimeout> | null
@@ -30,19 +33,78 @@ export function extractThemeVideoFileName(urlOrPath: string): string {
   }
   const normalized = urlOrPath.replace(/\\/g, "/")
   const base = normalized.split("/").pop() || normalized
-  // Strip trailing -<13-digit-timestamp> before extension if imported into theme_media
   return base.replace(/-\d{11,15}(\.[a-z0-9]+)$/i, "$1")
 }
 
-async function resolvePlayableVideoSrc(urlOrPath: string): Promise<{ src: string; isOwnedBlob: boolean }> {
+/**
+ * Ensures `<video>` elements stay mounted inside an in-viewport 4x4px near-transparent DOM host.
+ * Chromium/WebView2 suspends hardware H.264 frame decoding on detached or off-viewport `<video>` elements!
+ */
+function getOrCreateDomVideoHost(): HTMLElement | null {
+  if (typeof document === "undefined" || !document.body) return null
+  const HOST_ID = "__lifestone_theme_video_pool__"
+  let host = document.getElementById(HOST_ID)
+  if (!host) {
+    host = document.createElement("div")
+    host.id = HOST_ID
+    host.setAttribute("aria-hidden", "true")
+    host.style.cssText =
+      "position:fixed;left:2px;bottom:2px;width:4px;height:4px;opacity:0.01;pointer-events:none;overflow:hidden;z-index:0;"
+    document.body.appendChild(host)
+  }
+  return host
+}
+
+async function resolvePlayableVideoSrc(
+  urlOrPath: string
+): Promise<{ src: string; isOwnedBlob: boolean }> {
   if (/^(https?|blob|data):/i.test(urlOrPath)) {
     return { src: urlOrPath, isOwnedBlob: false }
   }
-  const bytes = await readFile(urlOrPath)
+
   const ext = urlOrPath.split(".").pop()?.toLowerCase() || "mp4"
   const mime = VIDEO_MIME_MAP[ext] || "video/mp4"
-  const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }))
-  return { src: blobUrl, isOwnedBlob: true }
+
+  // Primary path: direct Rust binary IPC (`tauri::ipc::Response` -> ArrayBuffer),
+  // immune to `@tauri-apps/plugin-fs` scope restrictions on `%APPDATA%/theme_media`.
+  try {
+    const raw = await invoke<ArrayBuffer | Uint8Array>(
+      "read_theme_background_video",
+      { path: urlOrPath }
+    )
+    const bytes =
+      raw instanceof ArrayBuffer
+        ? new Uint8Array(raw)
+        : raw instanceof Uint8Array
+          ? raw
+          : Array.isArray(raw)
+            ? new Uint8Array(raw)
+            : null
+    if (bytes && bytes.byteLength > 0) {
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }))
+      return { src: blobUrl, isOwnedBlob: true }
+    }
+  } catch (ipcErr) {
+    console.warn(
+      "[theme-video-pool] Rust binary IPC read fallback to plugin-fs:",
+      ipcErr
+    )
+  }
+
+  // Secondary path: @tauri-apps/plugin-fs readFile
+  try {
+    const bytes = await readFile(urlOrPath)
+    const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }))
+    return { src: blobUrl, isOwnedBlob: true }
+  } catch (fsErr) {
+    console.warn(
+      "[theme-video-pool] plugin-fs readFile fallback to convertFileSrc:",
+      fsErr
+    )
+  }
+
+  // Tertiary path: Tauri asset:// protocol
+  return { src: convertFileSrc(urlOrPath), isOwnedBlob: false }
 }
 
 function notifyEntryListeners(entry: PooledThemeVideo) {
@@ -55,40 +117,63 @@ function notifyEntryListeners(entry: PooledThemeVideo) {
   }
 }
 
-function startLoadingEntry(entry: PooledThemeVideo, initialLoop: boolean, initialMuted: boolean) {
+function startLoadingEntry(
+  entry: PooledThemeVideo,
+  initialLoop: boolean,
+  initialMuted: boolean
+) {
   if (typeof document === "undefined") return
 
   void (async () => {
     try {
       const { src, isOwnedBlob } = await resolvePlayableVideoSrc(entry.key)
-      if (isOwnedBlob) {
-        entry.blobUrl = src
-      }
-      // If entry was disposed while reading bytes, clean up immediately
       if (!pool.has(entry.key)) {
         if (isOwnedBlob) URL.revokeObjectURL(src)
         return
       }
+      entry.playableUrl = src
+      entry.isOwnedBlob = isOwnedBlob
 
       const video = document.createElement("video")
       video.playsInline = true
+      video.autoplay = true
       video.preload = "auto"
       video.muted = initialMuted
+      video.defaultMuted = initialMuted
       video.loop = initialLoop
-      video.crossOrigin = "anonymous"
+      video.style.cssText = "width:4px;height:4px;object-fit:contain;display:block;"
+
+      const host = getOrCreateDomVideoHost()
+      if (host) {
+        host.appendChild(video)
+      }
 
       const markReady = () => {
-        if (!entry.ready && video.videoWidth > 0 && video.videoHeight > 0) {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          const wasReady = entry.ready
           entry.ready = true
-          notifyEntryListeners(entry)
+          entry.failed = false
+          entry.errorMessage = null
+          if (!wasReady) {
+            notifyEntryListeners(entry)
+          }
         }
         if (video.paused) {
           video.play().catch(() => {})
         }
       }
 
+      video.addEventListener("loadedmetadata", () => {
+        video.play().catch(() => {})
+      })
       video.addEventListener("loadeddata", markReady)
       video.addEventListener("canplay", markReady)
+      video.addEventListener("playing", markReady)
+      video.addEventListener("timeupdate", () => {
+        if (!entry.ready && video.videoWidth > 0) {
+          markReady()
+        }
+      })
       video.addEventListener("seeked", () => notifyEntryListeners(entry))
       video.addEventListener("ended", () => {
         if (video.loop) {
@@ -98,7 +183,13 @@ function startLoadingEntry(entry: PooledThemeVideo, initialLoop: boolean, initia
       })
       video.addEventListener("error", () => {
         entry.failed = true
-        console.warn("[theme-video-pool] Failed decoding video:", entry.key.slice(0, 120))
+        entry.errorMessage =
+          "This video codec could not be decoded by Windows WebView. Please use a standard H.264 MP4 or WebM file."
+        notifyEntryListeners(entry)
+        console.warn(
+          "[theme-video-pool] Failed decoding video:",
+          entry.key.slice(0, 120)
+        )
       })
 
       video.src = src
@@ -107,7 +198,14 @@ function startLoadingEntry(entry: PooledThemeVideo, initialLoop: boolean, initia
       video.play().catch(() => {})
     } catch (err) {
       entry.failed = true
-      console.warn("[theme-video-pool] Failed reading video source:", entry.key.slice(0, 120), err)
+      entry.errorMessage =
+        err instanceof Error ? err.message : "Could not load video file."
+      notifyEntryListeners(entry)
+      console.warn(
+        "[theme-video-pool] Failed reading video source:",
+        entry.key.slice(0, 120),
+        err
+      )
     }
   })()
 }
@@ -115,15 +213,20 @@ function startLoadingEntry(entry: PooledThemeVideo, initialLoop: boolean, initia
 export interface AcquireThemeVideoOptions {
   loop?: boolean
   muted?: boolean
-  /** Only true on the main Broadcast Projector window if user explicitly unmuted video audio */
   controlAudio?: boolean
   onReady?: () => void
 }
 
 export interface ThemeVideoHandle {
   getElement: () => HTMLVideoElement | null
+  getPlayableUrl: () => string | null
+  getError: () => string | null
   isReady: () => boolean
-  syncPlayback: (opts: { loop: boolean; muted: boolean; controlAudio?: boolean }) => void
+  syncPlayback: (opts: {
+    loop: boolean
+    muted: boolean
+    controlAudio?: boolean
+  }) => void
   release: () => void
 }
 
@@ -135,6 +238,8 @@ export function acquireThemeVideo(
   if (!key || typeof document === "undefined") {
     return {
       getElement: () => null,
+      getPlayableUrl: () => null,
+      getError: () => null,
       isReady: () => false,
       syncPlayback: () => {},
       release: () => {},
@@ -148,10 +253,12 @@ export function acquireThemeVideo(
   if (!entry) {
     entry = {
       key,
-      blobUrl: null,
+      playableUrl: null,
+      isOwnedBlob: false,
       video: null,
       ready: false,
       failed: false,
+      errorMessage: null,
       refCount: 0,
       listeners: new Set(),
       cleanupTimer: null,
@@ -180,7 +287,7 @@ export function acquireThemeVideo(
     }
   }
 
-  if (entry.ready && options.onReady) {
+  if ((entry.ready || entry.failed) && options.onReady) {
     queueMicrotask(() => options.onReady?.())
   }
 
@@ -188,7 +295,14 @@ export function acquireThemeVideo(
   const activeEntry = entry
 
   return {
-    getElement: () => (activeEntry.ready ? activeEntry.video : null),
+    getElement: () =>
+      activeEntry.ready &&
+      activeEntry.video &&
+      activeEntry.video.videoWidth > 0
+        ? activeEntry.video
+        : null,
+    getPlayableUrl: () => activeEntry.playableUrl,
+    getError: () => activeEntry.errorMessage,
     isReady: () => activeEntry.ready,
     syncPlayback: (next) => {
       if (!activeEntry.video) return
@@ -208,7 +322,6 @@ export function acquireThemeVideo(
       }
       activeEntry.refCount = Math.max(0, activeEntry.refCount - 1)
       if (activeEntry.refCount === 0) {
-        // Grace period before revoking so quick tab/theme switches don't re-read disk
         activeEntry.cleanupTimer = setTimeout(() => {
           if (activeEntry.refCount > 0) return
           pool.delete(key)
@@ -216,11 +329,12 @@ export function acquireThemeVideo(
             activeEntry.video.pause()
             activeEntry.video.removeAttribute("src")
             activeEntry.video.load()
+            activeEntry.video.remove()
             activeEntry.video = null
           }
-          if (activeEntry.blobUrl) {
-            URL.revokeObjectURL(activeEntry.blobUrl)
-            activeEntry.blobUrl = null
+          if (activeEntry.isOwnedBlob && activeEntry.playableUrl) {
+            URL.revokeObjectURL(activeEntry.playableUrl)
+            activeEntry.playableUrl = null
           }
         }, 8000)
       }

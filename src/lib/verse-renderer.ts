@@ -422,7 +422,7 @@ function drawBackground(
       const canvasRatio = width / height
       const brightnessFactor = Math.max(
         0.05,
-        Math.min(2, bg.video.brightness / 100)
+        Math.min(1, bg.video.brightness / 100)
       )
 
       // When fit === "contain" (Full Frame / Well-Breasted — 0% cut-off):
@@ -446,18 +446,20 @@ function drawBackground(
           ambH = width / vidRatio
           ambY = (height - ambH) / 2
         }
-        const ambBlur = Math.max(22, bg.video.blur + 20)
-        const ambBright = Math.max(0.16, brightnessFactor * 0.42)
-        ctx.filter = `blur(${ambBlur}px) brightness(${ambBright})`
+        const ambBlur = Math.max(20, bg.video.blur + 18)
+        ctx.filter = `blur(${ambBlur}px)`
         ctx.drawImage(video, ambX, ambY, ambW, ambH)
         ctx.restore()
+
+        // Dim the ambient wings gently so the centered uncropped frame stands out cleanly
+        ctx.fillStyle = "rgba(5, 8, 16, 0.55)"
+        ctx.fillRect(0, 0, width, height)
       }
 
       ctx.save()
+      // Keep ctx.filter === "none" whenever blur === 0 so D3D11/WebView2 uses fast hardware GPU video blit!
       if (bg.video.blur > 0) {
-        ctx.filter = `blur(${bg.video.blur}px) brightness(${brightnessFactor})`
-      } else if (bg.video.brightness !== 100) {
-        ctx.filter = `brightness(${brightnessFactor})`
+        ctx.filter = `blur(${bg.video.blur}px)`
       }
 
       let drawX = 0
@@ -494,6 +496,13 @@ function drawBackground(
 
       ctx.drawImage(video, drawX, drawY, drawW, drawH)
       ctx.restore()
+
+      // Hardware-fast brightness dimming (avoids D3D11 ctx.filter brightness readback stalls)
+      if (brightnessFactor < 0.995) {
+        const dimAlpha = Number((1 - brightnessFactor).toFixed(3))
+        ctx.fillStyle = `rgba(0, 0, 0, ${dimAlpha})`
+        ctx.fillRect(drawX, drawY, drawW, drawH)
+      }
 
       if (bg.video.tint) {
         ctx.fillStyle = bg.video.tint
@@ -1210,8 +1219,15 @@ function renderVerseImpl(
     ctx.globalAlpha = options.opacity
   }
 
-  // Draw background
-  drawBackground(ctx, scaledTheme, options?.imageCache, options?.videoElement)
+  // Draw background unless composited over a hardware DOM <video> layer
+  if (!options?.skipBackground) {
+    drawBackground(
+      ctx,
+      scaledTheme,
+      options?.imageCache,
+      options?.videoElement
+    )
+  }
 
   // Draw text box if enabled
   if (scaledTheme.textBox.enabled) {
