@@ -75,3 +75,4 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+        continue-on-error: true

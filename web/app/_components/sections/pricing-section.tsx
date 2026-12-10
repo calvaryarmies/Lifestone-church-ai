@@ -22,9 +22,10 @@ export function PricingSection() {
               </p>
               <p className="max-w-[1080px] text-lg leading-8 text-muted-foreground lg:text-2xl">
                 Lifestone is 100% free and MIT open source — no subscriptions, no
-                accounts, and no cloud API fees. Both Standard (~330 MB GPU/AI)
-                and Lite (~114 MB Pentium/Celeron) editions ship every offline
-                Bible translation, all 2,937 hymns, and HDMI/NDI output.
+                accounts, and no cloud API fees. Both Standard (~317 MB GPU/AI)
+                and Lite (~47 MB Pentium/Celeron) editions ship full Worship
+                Projection, Motion Video Themes, World Mode, Audio Mode, 2,937
+                hymns, and HDMI/NDI output.
               </p>
             </div>
             <div>

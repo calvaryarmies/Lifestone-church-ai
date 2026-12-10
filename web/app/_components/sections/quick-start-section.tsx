@@ -6,7 +6,7 @@ const STEPS = [
   {
     no: "1",
     title: "Download your edition",
-    body: "Choose Standard (~330 MB for Core/Ryzen/GPU) or Lite (~114 MB for Pentium/Celeron) — free for Windows and macOS.",
+    body: "Choose Standard (~317 MB for Core/Ryzen/GPU) or Lite (~47 MB for Pentium/Celeron) — free for Windows and macOS.",
   },
   {
     no: "2",

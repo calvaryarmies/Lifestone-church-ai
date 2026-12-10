@@ -20,7 +20,7 @@ export function HeroSection({ stars: _stars }: { stars: number }) {
           <div className="inline-flex max-w-full items-center justify-center gap-2 rounded-full border border-accent-cyan/30 bg-accent-cyan/10 px-4 py-1.5 text-xs font-semibold text-accent-cyan shadow-sm">
             <span className="h-2 w-2 shrink-0 rounded-full bg-accent-cyan animate-pulse" />
             <span className="text-balance">
-              NEW IN v1.2.0: Spanish NTBT Bible, 2,937 Offline Hymns &amp; HDMI Auto-Detect
+              NEW IN v1.3.0: Motion Video Themes, World Mode (438 Bibles), Audio Mode &amp; ~52 MB Smart Updates
             </span>
           </div>
           <span className="text-accent-gold uppercase tracking-widest text-sm font-semibold">
@@ -55,7 +55,7 @@ export function HeroSection({ stars: _stars }: { stars: number }) {
           </div>
           <WindowsCompatibilityNotice />
           <p className="text-[15px] leading-6 text-muted-foreground mt-2">
-            Available for Windows (Standard ~330 MB &amp; Lite ~114 MB) and macOS • 100% Offline &amp; Free
+            Available for Windows (Standard ~317 MB &amp; Lite ~47 MB) and macOS • 100% Offline &amp; Free
           </p>
         </div>
 

@@ -436,7 +436,7 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
-                Lightweight SSE4 build (~114 MB) • Safe graphics mode • Zero lag
+                Ultra-light build (~47 MB) • Full features minus local GPU AI • Zero lag
               </p>
             </div>
           </div>
@@ -520,7 +520,7 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
                 <div>
                   <div className="flex items-center gap-2 mb-2 text-primary">
                     <IconBolt size={18} />
-                    <span className="font-semibold text-sm">Standard (~330 MB)</span>
+                    <span className="font-semibold text-sm">Standard (~317 MB)</span>
                   </div>
                   <p className="text-xs font-medium text-foreground mb-2">
                     For Modern Core, Ryzen &amp; GPU PCs
@@ -553,7 +553,7 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
                 <div>
                   <div className="flex items-center gap-2 mb-2 text-accent-cyan">
                     <IconFeather size={18} />
-                    <span className="font-semibold text-sm">Lite (~114 MB)</span>
+                    <span className="font-semibold text-sm">Lite (~47 MB)</span>
                   </div>
                   <p className="text-xs font-medium text-foreground mb-2">
                     For Budget &amp; Older Laptops
@@ -561,8 +561,8 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
                   <ul className="text-xs text-muted-foreground space-y-1.5 mb-4">
                     <li>• Intel Pentium (N3530, Gold, Silver)</li>
                     <li>• Intel Celeron, Atom, Core 2 Duo</li>
-                    <li>• Pure SSE4 build (No AVX crashes)</li>
-                    <li>• Safe GPU mode, &lt; 150 MB RAM</li>
+                    <li>• Full Motion Video Themes, World &amp; Audio Mode</li>
+                    <li>• No heavy local AI bloat, &lt; 150 MB RAM</li>
                   </ul>
                 </div>
                 <button

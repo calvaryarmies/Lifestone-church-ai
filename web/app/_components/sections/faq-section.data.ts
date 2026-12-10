@@ -19,7 +19,7 @@ export const FAQS: readonly Faq[] = [
   {
     question: "Should I download the Standard or Lite Windows edition?",
     answer:
-      "Choose Standard (~330 MB) if your PC has an Intel Core i3/i5/i7/i9, AMD Ryzen, or dedicated GPU and you want the bundled dual Whisper AI models. Choose Lite (~114 MB) for budget or older laptops with Intel Pentium, Celeron, Atom, or Core 2 Duo processors — it uses a safe SSE4 build that avoids AVX2 crashes.",
+      "Choose Standard (~317 MB) if your PC has an Intel Core i3/i5/i7/i9, AMD Ryzen, or dedicated GPU and you want the bundled dual Whisper AI models. Choose Lite (~47 MB) for budget or older laptops with Intel Pentium, Celeron, Atom, or Core 2 Duo — it delivers full projection parity, Motion Video Themes, World Mode, and Audio Mode without heavy local GPU AI bloat.",
   },
   {
     question: "How does plug-and-play HDMI projector detection work?",
